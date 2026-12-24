@@ -12,11 +12,12 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
       - uses: android-actions/setup-android@v3
       - name: Build debug APK
-        run: |
-          chmod +x ./gradlew || true
-          if [ -f ./gradlew ]; then ./gradlew assembleDebug; else echo 'Gradle wrapper is not yet committed'; exit 1; fi
+        run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: RockMetalHunter-debug
