@@ -6,6 +6,8 @@ import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
@@ -62,7 +64,19 @@ class MainActivity : AppCompatActivity() {
         setContentView(root)
         val token = SessionToken(this, android.content.ComponentName(this, MusicService::class.java))
         controllerFuture = MediaController.Builder(this, token).buildAsync()
-        controllerFuture?.addListener({ try { controller = controllerFuture?.get() } catch (_: Exception) { status.text = "Не удалось подключить плеер" } }, ContextCompat.getMainExecutor(this))
+        controllerFuture?.addListener({
+            try {
+                controller = controllerFuture?.get()
+                controller?.addListener(object : Player.Listener {
+                    override fun onPlayerError(error: PlaybackException) {
+                        status.text = "Ошибка аудио: " + (error.localizedMessage ?: "не удалось воспроизвести трек")
+                        Toast.makeText(this@MainActivity, "Не удалось запустить аудио", Toast.LENGTH_LONG).show()
+                    }
+                })
+            } catch (e: Exception) {
+                status.text = "Не удалось подключить плеер: " + (e.localizedMessage ?: "ошибка")
+            }
+        }, ContextCompat.getMainExecutor(this))
         root.post { search(selectedGenre) }
     }
 
@@ -111,7 +125,18 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener {
                     val p = controller
                     if (p == null) { status.text = "Плеер подключается, попробуй ещё раз"; return@setOnClickListener }
-                    p.setMediaItem(MediaItem.fromUri(track.preview)); p.prepare(); p.play(); status.text = "Играет: " + track.name + " — " + track.artist
+                    try {
+                        status.text = "Подключаю аудио…"
+                        p.stop()
+                        p.clearMediaItems()
+                        p.setMediaItem(MediaItem.fromUri(track.preview))
+                        p.prepare()
+                        p.play()
+                        status.text = "Загружаю: " + track.name + " — " + track.artist
+                    } catch (e: Exception) {
+                        status.text = "Не удалось запустить трек: " + (e.localizedMessage ?: "ошибка плеера")
+                        Toast.makeText(this@MainActivity, "Ошибка запуска воспроизведения", Toast.LENGTH_LONG).show()
+                    }
                 }
             }
             val favorite = Button(this).apply {
