@@ -32,6 +32,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var nowPlaying: TextView
     private lateinit var playPauseButton: Button
     private lateinit var shuffleButton: Button
+    private lateinit var repeatButton: Button
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
     private var selectedGenre = "Heavy Metal"
@@ -99,6 +100,21 @@ class MainActivity : AppCompatActivity() {
             }
         }
         root.addView(shuffleButton)
+        repeatButton = Button(this).apply {
+            isAllCaps = false
+            text = "🔁 ПОВТОР: ВЫКЛ"
+            setOnClickListener {
+                controller?.let { p ->
+                    p.repeatMode = when (p.repeatMode) {
+                        Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                        Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                        else -> Player.REPEAT_MODE_OFF
+                    }
+                    updateRepeatButton(p.repeatMode)
+                } ?: run { status.text = "Плеер ещё подключается" }
+            }
+        }
+        root.addView(repeatButton)
         root.addView(Button(this).apply {
             text = "☷ ОЧЕРЕДЬ ВОСПРОИЗВЕДЕНИЯ"; isAllCaps = false
             setOnClickListener { showPlaybackQueue() }
@@ -115,6 +131,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 controller = controllerFuture?.get()
                 updateShuffleButton(controller?.shuffleModeEnabled == true)
+                updateRepeatButton(controller?.repeatMode ?: Player.REPEAT_MODE_OFF)
                 controller?.addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
                         status.text = "Ошибка аудио: " + (error.localizedMessage ?: "не удалось воспроизвести трек")
@@ -130,6 +147,9 @@ class MainActivity : AppCompatActivity() {
                     }
                     override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
                         updateShuffleButton(shuffleModeEnabled)
+                    }
+                    override fun onRepeatModeChanged(repeatMode: Int) {
+                        updateRepeatButton(repeatMode)
                     }
                     override fun onPlaybackStateChanged(playbackState: Int) {
                         if (playbackState == Player.STATE_ENDED) playPauseButton.text = "▶"
@@ -172,6 +192,15 @@ class MainActivity : AppCompatActivity() {
     private fun updateShuffleButton(enabled: Boolean) {
         if (!::shuffleButton.isInitialized) return
         shuffleButton.text = if (enabled) "🔀 ПЕРЕМЕШИВАНИЕ: ВКЛ" else "🔀 ПЕРЕМЕШИВАНИЕ: ВЫКЛ"
+    }
+
+    private fun updateRepeatButton(mode: Int) {
+        if (!::repeatButton.isInitialized) return
+        repeatButton.text = when (mode) {
+            Player.REPEAT_MODE_ALL -> "🔁 ПОВТОР: ВСЕ ТРЕКИ"
+            Player.REPEAT_MODE_ONE -> "🔂 ПОВТОР: ОДИН ТРЕК"
+            else -> "🔁 ПОВТОР: ВЫКЛ"
+        }
     }
 
     private fun showPlaybackQueue() {
