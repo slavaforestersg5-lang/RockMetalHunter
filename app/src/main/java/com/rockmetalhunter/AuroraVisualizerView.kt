@@ -28,7 +28,15 @@ class AuroraVisualizerView(context: Context) : View(context) {
     private var visualizer: Visualizer? = null
     private var playing = false
     private var attached = false
-    private var phase = 0f\n    private var primaryColor = 0xFF54E6E0.toInt()\n    private var secondaryColor = 0xFF648BFF.toInt()\n\n    fun setThemeColors(primary: Int, secondary: Int) {\n        primaryColor = primary\n        secondaryColor = secondary\n        invalidate()\n    }
+    private var phase = 0f
+    private var primaryColor = 0xFF54E6E0.toInt()
+    private var secondaryColor = 0xFF648BFF.toInt()
+
+    fun setThemeColors(primary: Int, secondary: Int) {
+        primaryColor = primary
+        secondaryColor = secondary
+        invalidate()
+    }
 
     private val frame = object : Runnable {
         override fun run() {
