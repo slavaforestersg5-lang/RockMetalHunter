@@ -17,6 +17,7 @@ class MusicService : MediaSessionService() {
     private var equalizer: Equalizer? = null
 
     companion object {
+        @Volatile var currentAudioSessionId: Int = 0
         const val ACTION_EQ_PRESET = "com.rockmetalhunter.EQ_PRESET"
         const val ACTION_EQ_BAND = "com.rockmetalhunter.EQ_BAND"
         const val ACTION_EQ_DISABLE = "com.rockmetalhunter.EQ_DISABLE"
@@ -34,6 +35,7 @@ class MusicService : MediaSessionService() {
             setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             setHandleAudioBecomingNoisy(true)
         }
+        currentAudioSessionId = player.audioSessionId
         mediaSession = MediaSession.Builder(this, player).build()
     }
 
@@ -120,6 +122,7 @@ class MusicService : MediaSessionService() {
         equalizer?.release()
         equalizer = null
         player.release()
+        currentAudioSessionId = 0
         mediaSession?.release()
         mediaSession = null
         super.onDestroy()
