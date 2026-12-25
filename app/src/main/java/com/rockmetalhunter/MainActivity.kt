@@ -3,6 +3,7 @@ package com.rockmetalhunter
 import android.os.Bundle
 import android.view.Gravity
 import android.widget.*
+import android.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
@@ -56,6 +57,7 @@ class MainActivity : AppCompatActivity() {
         actions.addView(searchButton, LinearLayout.LayoutParams(0, -2, 1f))
         actions.addView(favoritesButton, LinearLayout.LayoutParams(0, -2, 1f))
         root.addView(actions)
+        root.addView(Button(this).apply { text = "ЭКВАЛАЙЗЕР"; isAllCaps = false; setOnClickListener { showEqualizerDialog() } })
         val note = TextView(this).apply { text = "Короткие превью из каталога Apple. Полные треки и офлайн-загрузка требуют легальных музыкальных источников."; setTextColor(0xFFAAAAAA.toInt()); textSize = 12f; setPadding(0, 8, 0, 12) }
         root.addView(note)
         val scroll = ScrollView(this)
@@ -157,6 +159,41 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun sendEqualizerCommand(action: String, band: Int = -1, level: Int = 0, preset: Int = -1) {
+        val intent = android.content.Intent(this, MusicService::class.java).apply {
+            this.action = action
+            putExtra("band", band); putExtra("level", level); putExtra("preset", preset)
+        }
+        try { startService(intent) } catch (e: Exception) { status.text = "Ошибка эквалайзера" }
+    }
+
+    private fun showEqualizerDialog() {
+        val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 12, 24, 8) }
+        val presets = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        listOf("Рок", "Метал", "Басы", "Ровно").forEachIndexed { index, name ->
+            val b = Button(this).apply { text = name; isAllCaps = false; setOnClickListener { sendEqualizerCommand(MusicService.ACTION_EQ_PRESET, preset = index) } }
+            presets.addView(b, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        layout.addView(presets)
+        val names = listOf("Низкие", "Нижняя середина", "Середина", "Верхняя середина", "Высокие")
+        names.forEachIndexed { index, name ->
+            val label = TextView(this).apply { text = name + ": 0 dB" }
+            val seek = SeekBar(this).apply {
+                max = 30; progress = 15
+                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
+                        label.text = name + ": " + (progress - 15) + " dB"
+                        if (fromUser) sendEqualizerCommand(MusicService.ACTION_EQ_BAND, band = index, level = (progress - 15) * 100)
+                    }
+                    override fun onStartTrackingTouch(bar: SeekBar?) {}
+                    override fun onStopTrackingTouch(bar: SeekBar?) {}
+                })
+            }
+            layout.addView(label); layout.addView(seek)
+        }
+        AlertDialog.Builder(this).setTitle("Эквалайзер").setView(layout).setPositiveButton("Готово", null)
+            .setNeutralButton("Выключить") { _, _ -> sendEqualizerCommand(MusicService.ACTION_EQ_DISABLE) }.show()
+    }
     private fun loadFavorites() {
         try {
             val array = JSONArray(getSharedPreferences("rockmetal", MODE_PRIVATE).getString("favorites", "[]"))
