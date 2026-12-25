@@ -1104,6 +1104,104 @@ class MainActivity : AppCompatActivity() {
         val yearInfo = year.ifBlank { "рік невідомий" }
         audioInfoTicker.text = "${track.artist}  •  ${track.name}  •  Альбом: ${albumInfo}  •  ${yearInfo}  •  ${info.ifBlank { "якість невідома" }}"
         audioInfoTicker.isSelected = true
+        if (track.id.startsWith("local:") && (album.isBlank() || year.isBlank() || year == "0000")) {
+            lookupAlbumAndYear(track, album, year, format, bitrate)
+        }
+    }
+
+    private fun lookupAlbumAndYear(track: Track, knownAlbum: String, knownYear: String, format: String, bitrate: String) {
+        val requestId = coverRequestId
+        thumbnailExecutor.execute {
+            var foundAlbum = knownAlbum
+            var foundYear = knownYear
+            try {
+                fun fetchJson(url: String): JSONObject {
+                    val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 9000
+                        readTimeout = 9000
+                        setRequestProperty("User-Agent", "RockMetalHunter/1.3.7 (Android)")
+                        setRequestProperty("Accept", "application/json")
+                    }
+                    return try {
+                        val stream = if (conn.responseCode in 200..299) conn.inputStream else conn.errorStream
+                        JSONObject(stream?.bufferedReader()?.use { it.readText() } ?: "{}")
+                    } finally { conn.disconnect() }
+                }
+                val artist = track.artist.trim()
+                val title = track.name.trim()
+                val queries = linkedSetOf<String>()
+                if (artist.isNotBlank() && title.isNotBlank()) {
+                    queries.add("recording:\"$title\" AND artist:\"$artist\"")
+                    queries.add("\"$title\" AND artist:\"$artist\"")
+                }
+                if (artist.isNotBlank() && knownAlbum.isNotBlank()) queries.add("release:\"$knownAlbum\" AND artist:\"$artist\"")
+                for (query in queries) {
+                    val url = "https://musicbrainz.org/ws/2/recording/?query=${URLEncoder.encode(query, "UTF-8")}&fmt=json&inc=releases&limit=50"
+                    val recordings = fetchJson(url).optJSONArray("recordings") ?: continue
+                    var bestScore = -1
+                    for (i in 0 until recordings.length()) {
+                        val rec = recordings.optJSONObject(i) ?: continue
+                        val recTitle = rec.optString("title", "")
+                        val scoreTitle = if (recTitle.equals(title, true)) 12 else if (recTitle.contains(title, true) || title.contains(recTitle, true)) 5 else 0
+                        val releases = rec.optJSONArray("releases") ?: continue
+                        for (j in 0 until releases.length()) {
+                            val rel = releases.optJSONObject(j) ?: continue
+                            val relTitle = rel.optString("title", "")
+                            val date = rel.optString("date", "")
+                            var score = scoreTitle
+                            if (knownAlbum.isNotBlank() && relTitle.equals(knownAlbum, true)) score += 15
+                            else if (knownAlbum.isNotBlank() && (relTitle.contains(knownAlbum, true) || knownAlbum.contains(relTitle, true))) score += 6
+                            if (date.matches(Regex("\\d{4}.*"))) score += 2
+                            if (score > bestScore) {
+                                bestScore = score
+                                if (relTitle.isNotBlank()) foundAlbum = relTitle
+                                if (date.length >= 4) foundYear = date.substring(0, 4)
+                            }
+                        }
+                    }
+                    if (foundAlbum.isNotBlank() && foundYear.isNotBlank()) break
+                }
+                if (foundAlbum.isBlank() || foundYear.isBlank()) {
+                    val q = URLEncoder.encode("$artist $title", "UTF-8")
+                    val data = fetchJson("https://api.deezer.com/search/track?q=$q&limit=50").optJSONArray("data") ?: JSONArray()
+                    var best = -1
+                    for (i in 0 until data.length()) {
+                        val item = data.optJSONObject(i) ?: continue
+                        val a = item.optJSONObject("artist")?.optString("name", "").orEmpty()
+                        val t = item.optString("title", "")
+                        var score = 0
+                        if (a.equals(artist, true)) score += 10 else if (a.contains(artist, true) || artist.contains(a, true)) score += 5
+                        if (t.equals(title, true)) score += 12 else if (t.contains(title, true) || title.contains(t, true)) score += 5
+                        if (score > best) {
+                            best = score
+                            val albumObj = item.optJSONObject("album")
+                            if (foundAlbum.isBlank()) foundAlbum = albumObj?.optString("title", "").orEmpty()
+                            if (foundYear.isBlank()) {
+                                val date = item.optString("release_date", "")
+                                if (date.length >= 4) foundYear = date.substring(0, 4)
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) {}
+            if (foundAlbum.isNotBlank() || foundYear.isNotBlank()) {
+                val finalAlbum = foundAlbum
+                val finalYear = foundYear
+                runOnUiThread {
+                    if (requestId == coverRequestId) {
+                        val albumText = finalAlbum.ifBlank { "альбом невідомий" }
+                        val yearText = finalYear.ifBlank { "рік невідомий" }
+                        val info = listOf(format, bitrate).filter { it.isNotBlank() }.joinToString(" • ")
+                        audioInfoTicker.text = "${track.artist}  •  ${track.name}  •  Альбом: $albumText  •  $yearText  •  ${info.ifBlank { "якість невідома" }}"
+                        audioInfoTicker.isSelected = true
+                    }
+                    if (track.id.startsWith("local:") && finalAlbum.isNotBlank()) {
+                        localLibrary[track.id] = track.copy(album = finalAlbum)
+                        saveLocalLibrary()
+                    }
+                }
+            }
+        }
     }
 
     private fun findLocalAlbumArtwork(track: Track) {
