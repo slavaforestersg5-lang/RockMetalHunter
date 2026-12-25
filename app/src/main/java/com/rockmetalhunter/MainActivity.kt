@@ -52,6 +52,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var playerArtist: TextView
     private lateinit var progressBar: SeekBar
     private lateinit var timeLabel: TextView
+    private lateinit var endTimeLabel: TextView
     private val progressHandler = Handler(Looper.getMainLooper())
     private var userSeeking = false
     private var coverRequestId = 0L
@@ -146,11 +147,11 @@ class MainActivity : AppCompatActivity() {
         coverImage = ImageView(this).apply {
             background = roundedBackground(0xFF292929.toInt(), 0xFF75402F.toInt()).apply { cornerRadius = dp(20).toFloat() }
             clipToOutline = true
-            scaleType = ImageView.ScaleType.CENTER_CROP
+            scaleType = ImageView.ScaleType.FIT_CENTER
             elevation = dp(5).toFloat()
             contentDescription = "Обкладинка альбому"
         }
-        val compactCoverHeight = (resources.configuration.screenHeightDp * 0.17f).toInt().coerceIn(100, 158)
+        val compactCoverHeight = (resources.configuration.screenHeightDp * 0.29f).toInt().coerceIn(170, 250)
         playerPanel.addView(coverImage, LinearLayout.LayoutParams(-1, dp(compactCoverHeight)).apply {
             leftMargin = dp(2); rightMargin = dp(2); bottomMargin = dp(4)
         })
@@ -181,7 +182,23 @@ class MainActivity : AppCompatActivity() {
             setTextColor(0xFFB9B2BA.toInt())
             setPadding(dp(3), 0, dp(3), 0)
         }
-        playerPanel.addView(timeLabel)
+        val timeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(timeLabel, LinearLayout.LayoutParams(0, -2, 1f))
+            endTimeLabel = TextView(this@MainActivity).apply {
+                text = "0:00"
+                textSize = 9f
+                typeface = android.graphics.Typeface.MONOSPACE
+                gravity = Gravity.END
+                setTextColor(0xFFB9B2BA.toInt())
+                setPadding(dp(3), 0, dp(3), 0)
+            }
+            addView(endTimeLabel, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        val controlsSpacer = View(this).apply { minimumHeight = dp(8) }
+        playerPanel.addView(controlsSpacer, LinearLayout.LayoutParams(-1, 0, 1f))
+        playerPanel.addView(timeRow)
         progressBar = SeekBar(this).apply {
             max = 1000
             progress = 0
@@ -320,7 +337,8 @@ class MainActivity : AppCompatActivity() {
                     val duration = p.duration
                     val position = p.currentPosition.coerceAtLeast(0L)
                     if (!userSeeking) progressBar.progress = ((position.toDouble() / duration.toDouble()) * 1000).toInt().coerceIn(0, 1000)
-                    timeLabel.text = formatTime(position) + "                                      " + formatTime(duration)
+                    timeLabel.text = formatTime(position)
+                    endTimeLabel.text = formatTime(duration)
                 }
                 progressHandler.postDelayed(this, 500)
             }
