@@ -1084,10 +1084,6 @@ class MainActivity : AppCompatActivity() {
                 year = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_YEAR).orEmpty().take(4)
             } catch (_: Exception) {} finally { try { retriever.release() } catch (_: Exception) {} }
         }
-        if (year.isBlank()) {
-            val releaseDate = controller?.currentMediaItem?.mediaMetadata?.releaseDate?.toString().orEmpty()
-            year = Regex("(19|20)\\d{2}").find(releaseDate)?.value.orEmpty()
-        }
         if (format.isBlank()) format = when {
             track.preview.contains(".mp3", true) -> "MP3"
             track.preview.contains(".m4a", true) || track.preview.contains(".aac", true) -> "AAC"
