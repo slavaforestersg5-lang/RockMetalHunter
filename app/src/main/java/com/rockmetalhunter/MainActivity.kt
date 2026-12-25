@@ -30,7 +30,7 @@ import java.net.URL
 import java.util.LinkedHashMap
 import java.util.concurrent.Executors
 
-private data class Track(val id: String, val name: String, val artist: String, val preview: String, val artwork: String)
+private data class Track(val id: String, val name: String, val artist: String, val preview: String, val artwork: String, val album: String = "")
 
 class MainActivity : AppCompatActivity() {
     private var uiScale = 1f
@@ -776,6 +776,8 @@ class MainActivity : AppCompatActivity() {
                         playerTrackTitle.text = track.name
                         playerArtist.text = track.artist
                         if (track.artwork.isNotBlank()) loadCover(track.artwork)
+                        else if (track.id.startsWith("local:")) findLocalAlbumArtwork(track)
+                        else loadCover("")
                         playPauseButton.text = "⏸"
                     } catch (e: Exception) {
                         status.text = "Не вдалося запустити трек: " + (e.localizedMessage ?: "помилка програвача")
@@ -967,6 +969,93 @@ class MainActivity : AppCompatActivity() {
         catch (_: Exception) { Toast.makeText(this, "Не вдалося відкрити вибір файлів", Toast.LENGTH_SHORT).show() }
     }
 
+
+    private fun readLocalTrack(uri: Uri, displayName: String): Track {
+        var title = displayName.substringBeforeLast('.', displayName).trim().ifBlank { displayName }
+        var artist = ""
+        var album = ""
+        val retriever = android.media.MediaMetadataRetriever()
+        try {
+            retriever.setDataSource(this, uri)
+            artist = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST).orEmpty().trim()
+            title = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_TITLE).orEmpty().trim().ifBlank { title }
+            album = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ALBUM).orEmpty().trim()
+        } catch (_: Exception) {
+        } finally {
+            try { retriever.release() } catch (_: Exception) {}
+        }
+        if (artist.isBlank() || artist.equals("unknown", true) || album.isBlank() || album.equals("unknown", true)) {
+            val clean = displayName.substringBeforeLast('.', displayName)
+                .replace(Regex("^\\[?\\d{1,3}\\]?\\s*[-_. ]*"), "")
+            val parts = clean.split(Regex("\\s+-\\s+")).map { it.trim() }.filter { it.isNotBlank() }
+            if (parts.size >= 3) {
+                if (artist.isBlank() || artist.equals("unknown", true)) artist = parts.first().replace(Regex("^\\[?\\d{1,3}\\]?\\s*"), "")
+                if (album.isBlank() || album.equals("unknown", true)) album = parts[1]
+                if (title.isBlank() || title == displayName.substringBeforeLast('.', displayName)) title = parts.last()
+            } else if (parts.size == 2) {
+                if (artist.isBlank() || artist.equals("unknown", true)) artist = parts[0].replace(Regex("^\\[?\\d{1,3}\\]?\\s*"), "")
+                if (title.isBlank()) title = parts[1]
+            }
+        }
+        if (artist.isBlank() || artist.equals("unknown", true)) artist = "Невідомий виконавець"
+        return Track("local:$uri", title, artist, uri.toString(), "", album)
+    }
+
+    private fun findLocalAlbumArtwork(track: Track) {
+        val requestId = ++coverRequestId
+        coverImage.setImageResource(android.R.drawable.ic_media_play)
+        thumbnailExecutor.execute {
+            try {
+                val terms = listOf(
+                    listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" "),
+                    listOf(track.artist, track.name).filter { it.isNotBlank() }.joinToString(" ")
+                ).filter { it.isNotBlank() }.distinct()
+                var artwork = ""
+                for (term in terms) {
+                    val encoded = URLEncoder.encode(term, "UTF-8")
+                    val url = if (track.album.isNotBlank()) {
+                        "https://itunes.apple.com/search?term=$encoded&entity=album&limit=20"
+                    } else {
+                        "https://itunes.apple.com/search?term=$encoded&entity=song&limit=20"
+                    }
+                    val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 10000; readTimeout = 10000; requestMethod = "GET"
+                    }
+                    val body = connection.inputStream.bufferedReader().use { it.readText() }
+                    connection.disconnect()
+                    val items = JSONObject(body).getJSONArray("results")
+                    for (i in 0 until items.length()) {
+                        val item = items.getJSONObject(i)
+                        val foundArtist = item.optString("artistName", "")
+                        val foundAlbum = item.optString("collectionName", "")
+                        val artistMatches = track.artist.equals("Невідомий виконавець", true) ||
+                            foundArtist.contains(track.artist, true) || track.artist.contains(foundArtist, true)
+                        val albumMatches = track.album.isBlank() || foundAlbum.equals(track.album, true) ||
+                            foundAlbum.contains(track.album, true) || track.album.contains(foundAlbum, true)
+                        if (artistMatches && albumMatches) {
+                            artwork = item.optString("artworkUrl100", "")
+                            if (artwork.isNotBlank()) break
+                        }
+                    }
+                    if (artwork.isBlank() && items.length() > 0 && track.album.isBlank()) {
+                        artwork = items.getJSONObject(0).optString("artworkUrl100", "")
+                    }
+                    if (artwork.isNotBlank()) break
+                }
+                if (artwork.isNotBlank()) {
+                    val finalArtwork = artwork.replace("100x100bb", "600x600bb")
+                    runOnUiThread {
+                        if (requestId == coverRequestId) loadCover(finalArtwork)
+                        localLibrary[track.id] = track.copy(artwork = finalArtwork)
+                        saveLocalLibrary()
+                    }
+                }
+            } catch (_: Exception) {
+                runOnUiThread { if (requestId == coverRequestId) coverImage.setImageResource(android.R.drawable.ic_media_play) }
+            }
+        }
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (requestCode != AUDIO_PICK_REQUEST || resultCode != RESULT_OK || data == null) return
@@ -987,8 +1076,8 @@ class MainActivity : AppCompatActivity() {
                         if (cursor.moveToFirst()) displayName = cursor.getString(0) ?: displayName
                     }
                 } catch (_: Exception) { }
-                val title = displayName.substringBeforeLast('.', displayName).ifBlank { displayName }
-                localLibrary[key] = Track(key, title, "Моя музика", uri.toString(), "")
+                val imported = readLocalTrack(uri, displayName)
+                localLibrary[key] = imported
                 added++
             }
         }
@@ -1002,7 +1091,7 @@ class MainActivity : AppCompatActivity() {
             val array = JSONArray(getSharedPreferences("rockmetal", MODE_PRIVATE).getString("local_library", "[]"))
             for (i in 0 until array.length()) {
                 val item = array.getJSONObject(i)
-                val track = Track(item.getString("id"), item.getString("name"), item.getString("artist"), item.getString("preview"), item.optString("artwork", ""))
+                val track = Track(item.getString("id"), item.getString("name"), item.getString("artist"), item.getString("preview"), item.optString("artwork", ""), item.optString("album", ""))
                 localLibrary[track.id] = track
             }
         } catch (_: Exception) { localLibrary.clear() }
@@ -1011,7 +1100,7 @@ class MainActivity : AppCompatActivity() {
     private fun saveLocalLibrary() {
         val array = JSONArray()
         localLibrary.values.forEach { track ->
-            array.put(JSONObject().put("id", track.id).put("name", track.name).put("artist", track.artist).put("preview", track.preview).put("artwork", track.artwork))
+            array.put(JSONObject().put("id", track.id).put("name", track.name).put("artist", track.artist).put("preview", track.preview).put("artwork", track.artwork).put("album", track.album))
         }
         getSharedPreferences("rockmetal", MODE_PRIVATE).edit().putString("local_library", array.toString()).apply()
     }
