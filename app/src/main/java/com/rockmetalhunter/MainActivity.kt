@@ -208,7 +208,6 @@ class MainActivity : AppCompatActivity() {
         playerControls.addView(playPauseButton, LinearLayout.LayoutParams(dp(76), dp(76)))
         playerControls.addView(nextButton, LinearLayout.LayoutParams(dp(54), dp(54)).apply { leftMargin = dp(26) })
         playerPanel.addView(playerControls)
-        mainPage.addView(playerPanel)
         shuffleButton = Button(this).apply {
             isAllCaps = false
             text = "⤨  ПЕРЕМЕШИВАНИЕ  ВЫКЛ"
