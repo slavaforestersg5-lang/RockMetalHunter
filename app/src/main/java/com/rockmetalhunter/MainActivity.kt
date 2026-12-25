@@ -108,8 +108,9 @@ class MainActivity : AppCompatActivity() {
         actions.addView(favoritesButton, LinearLayout.LayoutParams(0, -2, 1f))
         mainPage.addView(actions)
         val utilityActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        utilityActions.addView(Button(this).apply { text = "◷ ІСТОРІЯ"; textSize = 10f; isAllCaps = false; minHeight = dp(34); setPadding(0, 0, 0, 0); setOnClickListener { showingFavorites = false; showingHistory = true; renderHistory(); horizontalPages.post { horizontalPages.smoothScrollTo(horizontalPages.width, 0) } } }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { rightMargin = dp(4) })
-        utilityActions.addView(Button(this).apply { text = "ЕКВАЛАЙЗЕР"; textSize = 10f; isAllCaps = false; minHeight = dp(34); setPadding(0, 0, 0, 0); setOnClickListener { showEqualizerDialog() } }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { leftMargin = dp(4) })
+        utilityActions.addView(Button(this).apply { text = "◷ ІСТОРІЯ"; textSize = 9f; isAllCaps = false; minHeight = dp(34); setPadding(0, 0, 0, 0); setOnClickListener { showingFavorites = false; showingHistory = true; renderHistory(); horizontalPages.post { horizontalPages.smoothScrollTo(horizontalPages.width, 0) } } }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { rightMargin = dp(3) })
+        utilityActions.addView(Button(this).apply { text = "ЕКВАЛАЙЗЕР"; textSize = 9f; isAllCaps = false; minHeight = dp(34); setPadding(0, 0, 0, 0); setOnClickListener { showEqualizerDialog() } }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { leftMargin = dp(3); rightMargin = dp(3) })
+        utilityActions.addView(Button(this).apply { text = "ТАЙМЕР"; textSize = 9f; isAllCaps = false; minHeight = dp(34); setPadding(0, 0, 0, 0); setOnClickListener { showSleepTimerDialog() } }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { leftMargin = dp(3) })
         mainPage.addView(utilityActions)
         nowPlaying = TextView(this).apply {
             text = "Зараз грає: нічого не вибрано"
@@ -796,6 +797,31 @@ class MainActivity : AppCompatActivity() {
             putExtra("band", band); putExtra("level", level); putExtra("preset", preset)
         }
         try { startService(intent) } catch (e: Exception) { status.text = "Помилка еквалайзера" }
+    }
+
+    private fun showSleepTimerDialog() {
+        val choices = arrayOf("15 хвилин", "30 хвилин", "45 хвилин", "60 хвилин", "90 хвилин")
+        val minutes = intArrayOf(15, 30, 45, 60, 90)
+        AlertDialog.Builder(this)
+            .setTitle("Таймер сну")
+            .setItems(choices) { _, which ->
+                sendSleepTimerCommand(MusicService.ACTION_SLEEP_TIMER, minutes[which])
+                status.text = "Музика зупиниться через ${minutes[which]} хв."
+            }
+            .setNeutralButton("Скасувати таймер") { _, _ ->
+                sendSleepTimerCommand(MusicService.ACTION_SLEEP_CANCEL)
+                status.text = "Таймер сну скасовано"
+            }
+            .setNegativeButton("Закрити", null)
+            .show()
+    }
+
+    private fun sendSleepTimerCommand(action: String, minutes: Int = 0) {
+        val intent = android.content.Intent(this, MusicService::class.java).apply {
+            this.action = action
+            putExtra("minutes", minutes)
+        }
+        try { startService(intent) } catch (_: Exception) { status.text = "Не вдалося налаштувати таймер" }
     }
 
     private fun showEqualizerDialog() {
