@@ -64,15 +64,15 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         loadFavorites()
         loadHistory()
-        val mainPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 20, 24, 12); setBackgroundColor(0xFF101010.toInt()) }
-        val title = TextView(this).apply { text = "ROCK\nMETAL HUNTER"; textSize = 27f; setTextColor(0xFFFF5722.toInt()); gravity = Gravity.CENTER; setPadding(0, 8, 0, 16) }
+        val mainPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(6), dp(14), dp(6)); setBackgroundColor(0xFF101010.toInt()) }
+        val title = TextView(this).apply { text = "ROCK  METAL HUNTER"; textSize = 21f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(0xFFFF5722.toInt()); gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(4)) }
         mainPage.addView(title)
-        status = TextView(this).apply { text = "Выбери жанр и ищи музыку"; setTextColor(0xFFE0E0E0.toInt()); textSize = 14f }
+        status = TextView(this).apply { text = "Выбери жанр и ищи музыку"; setTextColor(0xFFE0E0E0.toInt()); textSize = 11f; maxLines = 1; setPadding(0, 0, 0, dp(2)) }
         mainPage.addView(status)
         val genreScroll = HorizontalScrollView(this)
         val genreRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         genres.forEach { genre ->
-            val b = Button(this).apply { text = genre; isAllCaps = false; setOnClickListener { selectedGenre = genre; showingFavorites = false; showingHistory = false; search(genre) } }
+            val b = Button(this).apply { text = genre; textSize = 10f; isAllCaps = false; minHeight = dp(34); minWidth = 0; setPadding(dp(5), 0, dp(5), 0); setOnClickListener { selectedGenre = genre; showingFavorites = false; showingHistory = false; search(genre) } }
             genreRow.addView(b)
         }
         genreScroll.addView(genreRow); mainPage.addView(genreScroll)
@@ -82,7 +82,8 @@ class MainActivity : AppCompatActivity() {
             setTextColor(0xFFFFFFFF.toInt())
             setSingleLine(true)
             inputType = android.text.InputType.TYPE_CLASS_TEXT
-            setPadding(12, 4, 12, 4)
+            setPadding(dp(10), 0, dp(10), 0)
+            minHeight = dp(40)
         }
         mainPage.addView(searchInput)
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -99,17 +100,19 @@ class MainActivity : AppCompatActivity() {
         actions.addView(searchButton, LinearLayout.LayoutParams(0, -2, 1f))
         actions.addView(favoritesButton, LinearLayout.LayoutParams(0, -2, 1f))
         mainPage.addView(actions)
-        mainPage.addView(Button(this).apply { text = "◷ ИСТОРИЯ ПРОСЛУШИВАНИЯ"; isAllCaps = false; setOnClickListener { showingFavorites = false; showingHistory = true; renderHistory(); horizontalPages.post { horizontalPages.smoothScrollTo(horizontalPages.width, 0) } } })
-        mainPage.addView(Button(this).apply { text = "ЭКВАЛАЙЗЕР"; isAllCaps = false; setOnClickListener { showEqualizerDialog() } })
+        val utilityActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        utilityActions.addView(Button(this).apply { text = "◷ ИСТОРИЯ"; textSize = 10f; isAllCaps = false; minHeight = dp(34); setPadding(0, 0, 0, 0); setOnClickListener { showingFavorites = false; showingHistory = true; renderHistory(); horizontalPages.post { horizontalPages.smoothScrollTo(horizontalPages.width, 0) } } }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { rightMargin = dp(4) })
+        utilityActions.addView(Button(this).apply { text = "ЭКВАЛАЙЗЕР"; textSize = 10f; isAllCaps = false; minHeight = dp(34); setPadding(0, 0, 0, 0); setOnClickListener { showEqualizerDialog() } }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { leftMargin = dp(4) })
+        mainPage.addView(utilityActions)
         nowPlaying = TextView(this).apply {
             text = "Сейчас играет: ничего не выбрано"
-            setTextColor(0xFFFFB74D.toInt()); textSize = 14f; setPadding(4, 10, 4, 4)
+            setTextColor(0xFFFFB74D.toInt()); textSize = 11f; maxLines = 1; setPadding(dp(3), dp(4), dp(3), dp(2))
         }
         mainPage.addView(nowPlaying)
         val playerPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(18), dp(18), dp(18), dp(20))
+            setPadding(dp(10), dp(8), dp(10), dp(8))
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF24212A.toInt(), 0xFF17171D.toInt(), 0xFF0D0D10.toInt())).apply {
                 cornerRadius = dp(30).toFloat()
                 setStroke(dp(1), 0xFF55404A.toInt())
@@ -123,7 +126,7 @@ class MainActivity : AppCompatActivity() {
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
             setTextColor(0xFFFF8057.toInt())
-            setPadding(0, 0, 0, dp(16))
+            setPadding(0, 0, 0, dp(5))
         }
         playerPanel.addView(playerEyebrow)
         coverImage = ImageView(this).apply {
@@ -133,35 +136,36 @@ class MainActivity : AppCompatActivity() {
             elevation = dp(5).toFloat()
             contentDescription = "Обложка альбома"
         }
-        playerPanel.addView(coverImage, LinearLayout.LayoutParams(-1, dp(286)).apply {
-            leftMargin = dp(2); rightMargin = dp(2); bottomMargin = dp(10)
+        val compactCoverHeight = (resources.displayMetrics.heightPixels / resources.displayMetrics.density * 0.18f).toInt().coerceIn(118, 158)
+        playerPanel.addView(coverImage, LinearLayout.LayoutParams(-1, dp(compactCoverHeight)).apply {
+            leftMargin = dp(2); rightMargin = dp(2); bottomMargin = dp(4)
         })
         playerTrackTitle = TextView(this).apply {
             text = "Выбери трек"
-            textSize = 23f
+            textSize = 17f
             typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
             maxLines = 2
             ellipsize = android.text.TextUtils.TruncateAt.END
             setTextColor(0xFFF7F3F2.toInt())
-            setPadding(dp(4), dp(14), dp(4), dp(4))
+            setPadding(dp(4), dp(3), dp(4), 0)
         }
         playerArtist = TextView(this).apply {
             text = "RockMetal Hunter"
-            textSize = 14f
+            textSize = 11f
             gravity = Gravity.CENTER
             maxLines = 1
             setTextColor(0xFFB7ADB4.toInt())
-            setPadding(0, 0, 0, dp(12))
+            setPadding(0, 0, 0, dp(3))
         }
         playerPanel.addView(playerTrackTitle)
         playerPanel.addView(playerArtist)
         timeLabel = TextView(this).apply {
             text = "0:00                                                        0:00"
-            textSize = 11f
+            textSize = 9f
             typeface = android.graphics.Typeface.MONOSPACE
             setTextColor(0xFFB9B2BA.toInt())
-            setPadding(dp(3), dp(4), dp(3), 0)
+            setPadding(dp(3), 0, dp(3), 0)
         }
         playerPanel.addView(timeLabel)
         progressBar = SeekBar(this).apply {
@@ -183,7 +187,7 @@ class MainActivity : AppCompatActivity() {
         val playerControls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, dp(12), 0, dp(4))
+            setPadding(0, dp(2), 0, 0)
         }
         val previousButton = Button(this).apply {
             text = "⏮"; textSize = 21f; isAllCaps = false
@@ -204,9 +208,9 @@ class MainActivity : AppCompatActivity() {
             background = circleButtonBackground(0xFF343039.toInt()); setTextColor(0xFFFFFFFF.toInt()); minWidth = 0; minHeight = 0; setPadding(0, 0, 0, 0)
             setOnClickListener { controller?.let { if (it.hasNextMediaItem()) it.seekToNextMediaItem() } }
         }
-        playerControls.addView(previousButton, LinearLayout.LayoutParams(dp(54), dp(54)).apply { rightMargin = dp(26) })
-        playerControls.addView(playPauseButton, LinearLayout.LayoutParams(dp(76), dp(76)))
-        playerControls.addView(nextButton, LinearLayout.LayoutParams(dp(54), dp(54)).apply { leftMargin = dp(26) })
+        playerControls.addView(previousButton, LinearLayout.LayoutParams(dp(42), dp(42)).apply { rightMargin = dp(18) })
+        playerControls.addView(playPauseButton, LinearLayout.LayoutParams(dp(58), dp(58)))
+        playerControls.addView(nextButton, LinearLayout.LayoutParams(dp(42), dp(42)).apply { leftMargin = dp(18) })
         playerPanel.addView(playerControls)
         shuffleButton = Button(this).apply {
             isAllCaps = false
@@ -245,20 +249,16 @@ class MainActivity : AppCompatActivity() {
         val playbackModes = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
-            setPadding(0, dp(10), 0, dp(2))
+            setPadding(0, dp(2), 0, 0)
         }
-        playbackModes.addView(shuffleButton, LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(5) })
-        playbackModes.addView(repeatButton, LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(5) })
+        playbackModes.addView(shuffleButton, LinearLayout.LayoutParams(0, dp(32), 1f).apply { rightMargin = dp(4) })
+        playbackModes.addView(repeatButton, LinearLayout.LayoutParams(0, dp(32), 1f).apply { leftMargin = dp(4) })
         playerPanel.addView(playbackModes)
         mainPage.addView(playerPanel)
-        mainPage.addView(Button(this).apply {
-            text = "☷  ОЧЕРЕДЬ ВОСПРОИЗВЕДЕНИЯ"; isAllCaps = false
-            setOnClickListener { showPlaybackQueue() }
-        })
-        mainPage.addView(Button(this).apply {
-            text = "⛶ ПОЛНОЭКРАННЫЙ ПЛЕЕР"; isAllCaps = false
-            setOnClickListener { showFullPlayerDialog() }
-        })
+        val playerActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        playerActions.addView(Button(this).apply { text = "☷ ОЧЕРЕДЬ"; textSize = 10f; isAllCaps = false; minHeight = dp(32); setPadding(0, 0, 0, 0); setOnClickListener { showPlaybackQueue() } }, LinearLayout.LayoutParams(0, dp(34), 1f).apply { rightMargin = dp(4) })
+        playerActions.addView(Button(this).apply { text = "⛶ ПОЛНЫЙ ЭКРАН"; textSize = 10f; isAllCaps = false; minHeight = dp(32); setPadding(0, 0, 0, 0); setOnClickListener { showFullPlayerDialog() } }, LinearLayout.LayoutParams(0, dp(34), 1f).apply { leftMargin = dp(4) })
+        mainPage.addView(playerActions)
         val resultsPage = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(18, 20, 18, 16)
