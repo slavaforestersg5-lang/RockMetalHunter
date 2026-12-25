@@ -98,10 +98,11 @@ class MainActivity : AppCompatActivity() {
             setPadding(4, 12, 4, 6)
         }
         root.addView(resultsHeading)
-        val scroll = ScrollView(this).apply { isFillViewport = false }
+        // The results live directly inside the page scroll view.
+        // Avoid nested vertical ScrollViews: on compact phones the inner list
+        // can appear stuck and show only its first couple of rows.
         results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        scroll.addView(results)
-        root.addView(scroll, LinearLayout.LayoutParams(-1, dp(220)))
+        root.addView(results, LinearLayout.LayoutParams(-1, -2))
 
         nowPlaying = TextView(this).apply {
             text = "Сейчас играет: ничего не выбрано"
@@ -273,7 +274,7 @@ class MainActivity : AppCompatActivity() {
         executor.execute {
             try {
                 val term = URLEncoder.encode(genre, "UTF-8")
-                val connection = (URL("https://itunes.apple.com/search?term=" + term + "&entity=song&limit=30").openConnection() as HttpURLConnection).apply { connectTimeout = 12000; readTimeout = 12000; requestMethod = "GET" }
+                val connection = (URL("https://itunes.apple.com/search?term=" + term + "&entity=song&limit=100").openConnection() as HttpURLConnection).apply { connectTimeout = 12000; readTimeout = 12000; requestMethod = "GET" }
                 val body = connection.inputStream.bufferedReader().use { it.readText() }
                 connection.disconnect()
                 val array = JSONObject(body).getJSONArray("results")
