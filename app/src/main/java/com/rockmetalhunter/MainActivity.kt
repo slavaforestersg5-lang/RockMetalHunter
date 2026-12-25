@@ -1009,6 +1009,23 @@ class MainActivity : AppCompatActivity() {
                 var artwork = ""
                 val artist = track.artist.trim()
                 val title = track.name.trim()
+
+                fun getJson(url: String): JSONObject {
+                    val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 12000
+                        readTimeout = 12000
+                        requestMethod = "GET"
+                        setRequestProperty("User-Agent", "RockMetalHunter/1.3.0 (Android music player)")
+                        setRequestProperty("Accept", "application/json")
+                    }
+                    return try {
+                        JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
+                    } finally {
+                        connection.disconnect()
+                    }
+                }
+
+                // 1. iTunes: match by artist + track, album, then artist.
                 val queries = listOf(
                     Pair(listOf(artist, title).filter { it.isNotBlank() }.joinToString(" "), "song"),
                     Pair(listOf(artist, track.album).filter { it.isNotBlank() }.joinToString(" "), "album"),
@@ -1017,47 +1034,73 @@ class MainActivity : AppCompatActivity() {
 
                 for ((term, entity) in queries) {
                     val encoded = URLEncoder.encode(term, "UTF-8")
-                    val url = "https://itunes.apple.com/search?term=$encoded&entity=$entity&limit=50"
-                    val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 12000
-                        readTimeout = 12000
-                        requestMethod = "GET"
-                        setRequestProperty("User-Agent", "RockMetalHunter/1.2.9")
-                    }
-                    val body = connection.inputStream.bufferedReader().use { it.readText() }
-                    connection.disconnect()
-                    val items = JSONObject(body).getJSONArray("results")
-
+                    val json = getJson("https://itunes.apple.com/search?term=$encoded&entity=$entity&limit=50")
+                    val items = json.optJSONArray("results") ?: continue
                     var bestUrl = ""
                     var bestScore = -1
                     for (i in 0 until items.length()) {
-                        val item = items.getJSONObject(i)
+                        val item = items.optJSONObject(i) ?: continue
                         val foundArtist = item.optString("artistName", "").trim()
                         val foundTitle = if (entity == "song") item.optString("trackName", "").trim() else ""
                         val foundAlbum = item.optString("collectionName", "").trim()
                         val imageUrl = item.optString("artworkUrl100", "")
                         if (imageUrl.isBlank()) continue
-
                         val artistMatch = artist.isBlank() ||
                             foundArtist.equals(artist, true) ||
                             foundArtist.contains(artist, true) ||
                             artist.contains(foundArtist, true)
                         if (!artistMatch) continue
-
                         var score = 1
                         if (foundArtist.equals(artist, true)) score += 5
                         if (entity == "song" && foundTitle.equals(title, true)) score += 10
                         if (entity == "song" && (foundTitle.contains(title, true) || title.contains(foundTitle, true))) score += 5
                         if (track.album.isNotBlank() && foundAlbum.equals(track.album, true)) score += 8
                         if (track.album.isNotBlank() && foundAlbum.contains(track.album, true)) score += 4
-                        if (score > bestScore) {
-                            bestScore = score
-                            bestUrl = imageUrl
-                        }
+                        if (score > bestScore) { bestScore = score; bestUrl = imageUrl }
                     }
-                    if (bestUrl.isNotBlank()) {
-                        artwork = bestUrl
-                        break
+                    if (bestUrl.isNotBlank()) { artwork = bestUrl; break }
+                }
+
+                // 2. MusicBrainz + Cover Art Archive: works when iTunes has no listing.
+                if (artwork.isBlank() && artist.isNotBlank() && title.isNotBlank()) {
+                    val mbQuery = "recording:\\"$title\\" AND artist:\\"$artist\\""
+                    val encoded = URLEncoder.encode(mbQuery, "UTF-8")
+                    val mbJson = getJson("https://musicbrainz.org/ws/2/recording/?query=$encoded&fmt=json&inc=releases&limit=10")
+                    val recordings = mbJson.optJSONArray("recordings") ?: org.json.JSONArray()
+                    for (i in 0 until recordings.length() && artwork.isBlank()) {
+                        val recording = recordings.optJSONObject(i) ?: continue
+                        val recordingArtist = recording.optJSONArray("artist-credit")
+                        val releaseList = recording.optJSONArray("releases") ?: continue
+                        for (j in 0 until releaseList.length()) {
+                            val release = releaseList.optJSONObject(j) ?: continue
+                            val releaseArtist = release.optJSONArray("artist-credit")
+                            val releaseTitle = release.optString("title", "")
+                            val artistText = StringBuilder()
+                            if (releaseArtist != null) {
+                                for (k in 0 until releaseArtist.length()) {
+                                    val credit = releaseArtist.optJSONObject(k) ?: continue
+                                    artistText.append(credit.optJSONObject("artist")?.optString("name", "") ?: "")
+                                }
+                            }
+                            val artistOk = artistText.isEmpty() || artistText.toString().contains(artist, true)
+                            val albumOk = track.album.isBlank() || releaseTitle.equals(track.album, true) ||
+                                releaseTitle.contains(track.album, true) || track.album.contains(releaseTitle, true)
+                            if (!artistOk || !albumOk) continue
+                            val mbid = release.optString("id", "")
+                            if (mbid.isBlank()) continue
+                            try {
+                                val coverJson = getJson("https://coverartarchive.org/release/$mbid")
+                                val images = coverJson.optJSONArray("images") ?: continue
+                                if (images.length() > 0) {
+                                    val front = images.optJSONObject(0)
+                                    artwork = front?.optJSONObject("thumbnails")?.optString("large", "")
+                                        ?.takeIf { it.isNotBlank() }
+                                        ?: front?.optString("image", "").orEmpty()
+                                }
+                            } catch (_: Exception) {
+                            }
+                            if (artwork.isNotBlank()) break
+                        }
                     }
                 }
 
@@ -1073,7 +1116,7 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     runOnUiThread {
                         if (requestId == coverRequestId) {
-                            status.text = "Обкладинку не знайдено для: " + track.artist + " — " + track.name
+                            status.text = "Обкладинку не знайдено: " + track.artist + " — " + track.name
                         }
                     }
                 }
@@ -1081,7 +1124,7 @@ class MainActivity : AppCompatActivity() {
                 runOnUiThread {
                     if (requestId == coverRequestId) {
                         coverImage.setImageResource(android.R.drawable.ic_media_play)
-                        status.text = "Не вдалося завантажити обкладинку. Перевір інтернет."
+                        status.text = "Помилка пошуку обкладинки. Перевір інтернет."
                     }
                 }
             }
