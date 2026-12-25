@@ -109,27 +109,34 @@ class MainActivity : AppCompatActivity() {
         val playerPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(14, 14, 14, 14)
-            background = roundedBackground(0xFF1C1C1C.toInt(), 0xFF4A241B.toInt())
+            setPadding(dp(18), dp(20), dp(18), dp(18))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF29202A.toInt(), 0xFF171719.toInt(), 0xFF101010.toInt())).apply { cornerRadius = dp(24).toFloat(); setStroke(dp(1), 0xFF6B382B.toInt()) }
+            elevation = dp(8).toFloat()
         }
         coverImage = ImageView(this).apply {
-            setBackgroundColor(0xFF292929.toInt())
+            background = roundedBackground(0xFF292929.toInt(), 0xFF75402F.toInt()).apply { cornerRadius = dp(20).toFloat() }
+            clipToOutline = true
             scaleType = ImageView.ScaleType.CENTER_CROP
+            elevation = dp(5).toFloat()
             contentDescription = "Обложка альбома"
         }
-        playerPanel.addView(coverImage, LinearLayout.LayoutParams(-1, dp(220)))
+        playerPanel.addView(coverImage, LinearLayout.LayoutParams(-1, dp(270)).apply { leftMargin = dp(4); rightMargin = dp(4); bottomMargin = dp(8) })
         playerTrackTitle = TextView(this).apply {
             text = "Выбери трек"
-            textSize = 19f
+            textSize = 21f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setTextColor(0xFFFF7043.toInt())
-            setPadding(0, 12, 0, 2)
+            maxLines = 2
+            setTextColor(0xFFFF8057.toInt())
+            setPadding(dp(4), dp(14), dp(4), dp(3))
         }
         playerArtist = TextView(this).apply {
             text = "RockMetal Hunter"
-            textSize = 14f
+            textSize = 15f
             gravity = Gravity.CENTER
-            setTextColor(0xFFE0E0E0.toInt())
+            maxLines = 1
+            setTextColor(0xFFBDB8B8.toInt())
+            setPadding(0, 0, 0, dp(8))
         }
         playerPanel.addView(playerTrackTitle)
         playerPanel.addView(playerArtist)
@@ -152,15 +159,18 @@ class MainActivity : AppCompatActivity() {
                 override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) { }
             })
         }
+        progressBar.progressTintList = android.content.res.ColorStateList.valueOf(0xFFFF7043.toInt())
+        progressBar.thumbTintList = android.content.res.ColorStateList.valueOf(0xFFFFAB91.toInt())
         playerPanel.addView(progressBar)
-        mainPage.addView(playerPanel)
-        val playerControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        val playerControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(4)) }
         val previousButton = Button(this).apply {
-            text = "⏮"; isAllCaps = false
+            text = "⏮"; textSize = 21f; isAllCaps = false
+            background = circleButtonBackground(0xFF343039.toInt()); setTextColor(0xFFFFFFFF.toInt()); minWidth = 0; minHeight = 0; setPadding(0, 0, 0, 0)
             setOnClickListener { controller?.let { if (it.hasPreviousMediaItem()) it.seekToPreviousMediaItem() } }
         }
         playPauseButton = Button(this).apply {
-            text = "▶"; isAllCaps = false
+            text = "▶"; textSize = 27f; isAllCaps = false
+            background = circleButtonBackground(0xFFFF7043.toInt()); setTextColor(0xFFFFFFFF.toInt()); minWidth = 0; minHeight = 0; setPadding(0, 0, 0, 0); elevation = dp(5).toFloat()
             setOnClickListener {
                 controller?.let { p ->
                     if (p.isPlaying) p.pause() else if (p.mediaItemCount > 0) p.play()
@@ -168,13 +178,15 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val nextButton = Button(this).apply {
-            text = "⏭"; isAllCaps = false
+            text = "⏭"; textSize = 21f; isAllCaps = false
+            background = circleButtonBackground(0xFF343039.toInt()); setTextColor(0xFFFFFFFF.toInt()); minWidth = 0; minHeight = 0; setPadding(0, 0, 0, 0)
             setOnClickListener { controller?.let { if (it.hasNextMediaItem()) it.seekToNextMediaItem() } }
         }
         playerControls.addView(previousButton, LinearLayout.LayoutParams(0, -2, 1f))
         playerControls.addView(playPauseButton, LinearLayout.LayoutParams(0, -2, 1f))
         playerControls.addView(nextButton, LinearLayout.LayoutParams(0, -2, 1f))
-        mainPage.addView(playerControls)
+        playerPanel.addView(playerControls)
+        mainPage.addView(playerPanel)
         shuffleButton = Button(this).apply {
             isAllCaps = false
             text = "🔀 ПЕРЕМЕШИВАНИЕ: ВЫКЛ"
@@ -326,6 +338,12 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+
+    private fun circleButtonBackground(color: Int): GradientDrawable = GradientDrawable().apply {
+        shape = GradientDrawable.OVAL
+        setColor(color)
+        setStroke(dp(1), 0xFF5A4B4B.toInt())
+    }
 
     private fun roundedBackground(color: Int, stroke: Int = 0xFF383838.toInt()): GradientDrawable {
         return GradientDrawable().apply {
