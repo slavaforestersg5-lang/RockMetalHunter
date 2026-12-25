@@ -98,7 +98,8 @@ class MainActivity : AppCompatActivity() {
         val density = resources.displayMetrics.density
         val screenWidthDp = resources.displayMetrics.widthPixels / density
         val screenHeightDp = resources.configuration.screenHeightDp.toFloat()
-        uiScale = minOf(screenWidthDp / 393f, screenHeightDp / 780f).coerceIn(0.78f, 1.08f)
+        // Scale the complete player layout to the available phone viewport.
+        uiScale = minOf(screenWidthDp / 393f, screenHeightDp / 850f).coerceIn(0.68f, 1.0f)
         selectedSkin = getSharedPreferences("rockmetal", MODE_PRIVATE).getInt("player_skin", 4).coerceIn(0, skins.lastIndex)
         loadFavorites()
         loadHistory()
@@ -194,7 +195,7 @@ class MainActivity : AppCompatActivity() {
             elevation = dp(5).toFloat()
             contentDescription = "Обкладинка альбому"
         }
-        val compactCoverHeight = (resources.configuration.screenHeightDp * 0.40f).toInt().coerceIn(230, 340)
+        val compactCoverHeight = (resources.configuration.screenHeightDp * 0.30f).toInt().coerceIn(150, 260)
         playerPanel.addView(coverImage, LinearLayout.LayoutParams(-1, dp(compactCoverHeight)).apply {
             leftMargin = 0; rightMargin = 0; bottomMargin = dp(4)
         })
@@ -390,12 +391,9 @@ class MainActivity : AppCompatActivity() {
         }
         resultsPage.addView(note)
 
-        val mainScroll = ScrollView(this).apply {
-            isFillViewport = true
-            clipToPadding = false
-            isVerticalScrollBarEnabled = false
-            addView(mainPage)
-        }
+        // The main player is laid out directly in the viewport: no vertical scrolling.
+        // Its player panel receives the remaining height after the compact top controls.
+        val mainScreen: View = mainPage
         val tracksScroll = ScrollView(this).apply { isFillViewport = true; addView(resultsPage) }
         horizontalPages = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
@@ -404,7 +402,7 @@ class MainActivity : AppCompatActivity() {
         }
         val pages = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val pageWidth = resources.displayMetrics.widthPixels
-        pages.addView(mainScroll, LinearLayout.LayoutParams(pageWidth, -1))
+        pages.addView(mainScreen, LinearLayout.LayoutParams(pageWidth, -1))
         pages.addView(tracksScroll, LinearLayout.LayoutParams(pageWidth, -1))
         horizontalPages.addView(pages, ViewGroup.LayoutParams(-2, -1))
         setContentView(horizontalPages)
