@@ -448,14 +448,22 @@ class MainActivity : AppCompatActivity() {
                         playerArtist.text = artist
                         val currentTrack = mediaItem?.let { item ->
                             val id = item.mediaId
-                            localLibrary[id] ?: Track(id, title, artist, item.localConfiguration?.uri?.toString().orEmpty(),
-                                item.mediaMetadata.artworkUri?.toString().orEmpty(), item.mediaMetadata.albumTitle?.toString().orEmpty())
+                            playbackQueue.firstOrNull { it.id == id }
+                                ?: currentTracks.firstOrNull { it.id == id }
+                                ?: localLibrary[id]
+                                ?: favorites[id]
+                                ?: history[id]
+                                ?: Track(id, title, artist, item.localConfiguration?.uri?.toString().orEmpty(),
+                                    item.mediaMetadata.artworkUri?.toString().orEmpty(), item.mediaMetadata.albumTitle?.toString().orEmpty())
                         }
                         if (currentTrack != null) updateAudioInfo(currentTrack)
-                        val artwork = mediaItem?.mediaMetadata?.artworkUri?.toString()
-                        if (!artwork.isNullOrBlank()) loadCover(artwork)
-                        else if (currentTrack != null && currentTrack.id.startsWith("local:")) findLocalAlbumArtwork(currentTrack)
-                        else coverImage.setImageResource(android.R.drawable.ic_media_play)
+                        val metadataArtwork = mediaItem?.mediaMetadata?.artworkUri?.toString().orEmpty()
+                        val artwork = metadataArtwork.ifBlank { currentTrack?.artwork.orEmpty() }
+                        when {
+                            artwork.isNotBlank() -> loadCover(artwork)
+                            currentTrack != null -> findLocalAlbumArtwork(currentTrack)
+                            else -> loadCover("")
+                        }
                     }
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         playPauseButton.text = if (isPlaying) "⏸" else "▶"
@@ -900,8 +908,9 @@ class MainActivity : AppCompatActivity() {
                         playbackQueue = tracks.toList()
                         val queue = playbackQueue.map { item ->
                             MediaItem.Builder()
+                                .setMediaId(item.id)
                                 .setUri(item.preview)
-                                .setMediaMetadata(MediaMetadata.Builder().setTitle(item.name).setArtist(item.artist).setArtworkUri(if (item.artwork.isNotBlank()) Uri.parse(item.artwork) else null).build())
+                                .setMediaMetadata(MediaMetadata.Builder().setTitle(item.name).setArtist(item.artist).setAlbumTitle(item.album).setArtworkUri(if (item.artwork.isNotBlank()) Uri.parse(item.artwork) else null).build())
                                 .build()
                         }
                         val startIndex = tracks.indexOf(track).coerceAtLeast(0)
