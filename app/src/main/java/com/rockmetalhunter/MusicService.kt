@@ -1,6 +1,8 @@
 package com.rockmetalhunter
 
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.media.audiofx.Equalizer
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -18,7 +20,12 @@ class MusicService : MediaSessionService() {
         const val ACTION_EQ_PRESET = "com.rockmetalhunter.EQ_PRESET"
         const val ACTION_EQ_BAND = "com.rockmetalhunter.EQ_BAND"
         const val ACTION_EQ_DISABLE = "com.rockmetalhunter.EQ_DISABLE"
+        const val ACTION_SLEEP_TIMER = "com.rockmetalhunter.SLEEP_TIMER"
+        const val ACTION_SLEEP_CANCEL = "com.rockmetalhunter.SLEEP_CANCEL"
     }
+
+    private val sleepHandler = Handler(Looper.getMainLooper())
+    private var sleepRunnable: Runnable? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -60,6 +67,19 @@ class MusicService : MediaSessionService() {
                     }
                 }
                 ACTION_EQ_DISABLE -> equalizer?.enabled = false
+                ACTION_SLEEP_TIMER -> {
+                    sleepRunnable?.let { sleepHandler.removeCallbacks(it) }
+                    val minutes = intent.getIntExtra("minutes", 30).coerceIn(1, 240)
+                    sleepRunnable = Runnable {
+                        player.pause()
+                        sleepRunnable = null
+                    }
+                    sleepHandler.postDelayed(sleepRunnable!!, minutes * 60_000L)
+                }
+                ACTION_SLEEP_CANCEL -> {
+                    sleepRunnable?.let { sleepHandler.removeCallbacks(it) }
+                    sleepRunnable = null
+                }
             }
         } catch (_: Exception) {
             // Device audio effects may be unavailable.
@@ -84,6 +104,8 @@ class MusicService : MediaSessionService() {
 
 
     override fun onDestroy() {
+        sleepRunnable?.let { sleepHandler.removeCallbacks(it) }
+        sleepRunnable = null
         equalizer?.release()
         equalizer = null
         player.release()
