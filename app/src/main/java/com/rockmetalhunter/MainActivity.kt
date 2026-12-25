@@ -824,33 +824,119 @@ class MainActivity : AppCompatActivity() {
         try { startService(intent) } catch (_: Exception) { status.text = "Не вдалося налаштувати таймер" }
     }
 
-    private fun showEqualizerDialog() {
-        val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 12, 24, 8) }
-        val presets = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("Рок", "Метал", "Баси", "Рівно").forEachIndexed { index, name ->
-            val b = Button(this).apply { text = name; isAllCaps = false; setOnClickListener { sendEqualizerCommand(MusicService.ACTION_EQ_PRESET, preset = index) } }
-            presets.addView(b, LinearLayout.LayoutParams(0, -2, 1f))
+    private data class EqPreset(val name: String, val levels: IntArray, val custom: Boolean = false)
+
+    private fun builtInEqPresets(): List<EqPreset> = listOf(
+        EqPreset("Рок", intArrayOf(500, 300, 0, 300, 500)),
+        EqPreset("Метал", intArrayOf(700, 400, -100, 400, 700)),
+        EqPreset("Баси", intArrayOf(1000, 500, 0, 0, -200)),
+        EqPreset("Вокал", intArrayOf(-200, 0, 400, 500, 200)),
+        EqPreset("Високі частоти", intArrayOf(-200, 0, 200, 500, 700)),
+        EqPreset("Рівний звук", intArrayOf(0, 0, 0, 0, 0))
+    )
+
+    private fun loadCustomEqPresets(): List<EqPreset> {
+        return try {
+            val array = JSONArray(getSharedPreferences("rockmetal", MODE_PRIVATE).getString("eq_custom_presets", "[]"))
+            (0 until array.length()).mapNotNull { index ->
+                val item = array.optJSONObject(index) ?: return@mapNotNull null
+                val values = item.optJSONArray("levels") ?: return@mapNotNull null
+                if (values.length() != 5) return@mapNotNull null
+                EqPreset(item.optString("name", "Мій пресет"), IntArray(5) { values.optInt(it) }, true)
+            }
+        } catch (_: Exception) { emptyList() }
+    }
+
+    private fun saveCustomEqPresets(presets: List<EqPreset>) {
+        val array = JSONArray()
+        presets.forEach { preset ->
+            val levels = JSONArray()
+            preset.levels.forEach { levels.put(it) }
+            array.put(JSONObject().put("name", preset.name).put("levels", levels))
         }
-        layout.addView(presets)
+        getSharedPreferences("rockmetal", MODE_PRIVATE).edit().putString("eq_custom_presets", array.toString()).apply()
+    }
+
+    private fun showEqualizerDialog() {
+        val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(10), dp(18), dp(8)) }
+        val allPresets = builtInEqPresets() + loadCustomEqPresets()
+        val presetPicker = Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, allPresets.map { it.name })
+        }
+        layout.addView(TextView(this).apply { text = "ГОТОВІ ТА ЗБЕРЕЖЕНІ ПРЕСЕТИ"; textSize = 11f; setTextColor(0xFFFF8057.toInt()) })
+        layout.addView(presetPicker)
         val names = listOf("Низькі частоти", "Нижня середина", "Середні частоти", "Верхня середина", "Високі частоти")
+        val sliders = ArrayList<SeekBar>()
         names.forEachIndexed { index, name ->
-            val label = TextView(this).apply { text = name + ": 0 dB" }
+            val label = TextView(this).apply { text = "$name: 0 dB"; textSize = 12f; setTextColor(0xFFE0E0E0.toInt()) }
             val seek = SeekBar(this).apply {
                 max = 30; progress = 15
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
-                        label.text = name + ": " + (progress - 15) + " dB"
+                        label.text = "$name: ${if (progress > 15) "+" else ""}${progress - 15} dB"
                         if (fromUser) sendEqualizerCommand(MusicService.ACTION_EQ_BAND, band = index, level = (progress - 15) * 100)
                     }
                     override fun onStartTrackingTouch(bar: SeekBar?) {}
                     override fun onStopTrackingTouch(bar: SeekBar?) {}
                 })
             }
-            layout.addView(label); layout.addView(seek)
+            sliders.add(seek); layout.addView(label); layout.addView(seek)
         }
-        AlertDialog.Builder(this).setTitle("Еквалайзер").setView(layout).setPositiveButton("Готово", null)
-            .setNeutralButton("Вимкнути") { _, _ -> sendEqualizerCommand(MusicService.ACTION_EQ_DISABLE) }.show()
+        fun applyPreset(preset: EqPreset) {
+            preset.levels.forEachIndexed { index, level -> sliders[index].progress = (level / 100 + 15).coerceIn(0, 30) }
+            if (preset.custom) {
+                val intent = android.content.Intent(this, MusicService::class.java).apply {
+                    action = MusicService.ACTION_EQ_CUSTOM
+                    putExtra("levels", preset.levels)
+                }
+                try { startService(intent) } catch (_: Exception) { status.text = "Помилка еквалайзера" }
+            } else {
+                sendEqualizerCommand(MusicService.ACTION_EQ_PRESET, preset = builtInEqPresets().indexOfFirst { it.name == preset.name }.coerceAtLeast(0))
+            }
+        }
+        presetPicker.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                allPresets.getOrNull(position)?.let { applyPreset(it) }
+            }
+        }
+        layout.addView(Button(this).apply {
+            text = "＋ ЗБЕРЕГТИ СВІЙ ПРЕСЕТ"; isAllCaps = false
+            setOnClickListener {
+                val nameInput = EditText(this@MainActivity).apply { hint = "Назва пресета"; setSingleLine(true) }
+                AlertDialog.Builder(this@MainActivity).setTitle("Зберегти налаштування").setView(nameInput)
+                    .setPositiveButton("ЗБЕРЕГТИ") { _, _ ->
+                        val name = nameInput.text.toString().trim().ifBlank { "Мій пресет ${loadCustomEqPresets().size + 1}" }
+                        val levels = IntArray(5) { (sliders[it].progress - 15) * 100 }
+                        val customs = loadCustomEqPresets().toMutableList()
+                        val existing = customs.indexOfFirst { it.name.equals(name, ignoreCase = true) }
+                        val preset = EqPreset(name, levels, true)
+                        if (existing >= 0) customs[existing] = preset else customs.add(preset)
+                        saveCustomEqPresets(customs)
+                        Toast.makeText(this@MainActivity, "Пресет «$name» збережено", Toast.LENGTH_SHORT).show()
+                        showEqualizerDialog()
+                    }.setNegativeButton("СКАСУВАТИ", null).show()
+            }
+        })
+        layout.addView(Button(this).apply {
+            text = "ВИДАЛИТИ МІЙ ПРЕСЕТ"; isAllCaps = false
+            setOnClickListener {
+                val selected = allPresets.getOrNull(presetPicker.selectedItemPosition)
+                if (selected == null || !selected.custom) {
+                    Toast.makeText(this@MainActivity, "Спочатку обери власний пресет", Toast.LENGTH_SHORT).show()
+                } else {
+                    saveCustomEqPresets(loadCustomEqPresets().filterNot { it.name == selected.name })
+                    Toast.makeText(this@MainActivity, "Пресет видалено", Toast.LENGTH_SHORT).show()
+                    showEqualizerDialog()
+                }
+            }
+        })
+        AlertDialog.Builder(this).setTitle("Еквалайзер").setView(layout)
+            .setPositiveButton("ГОТОВО", null)
+            .setNeutralButton("ВИМКНУТИ") { _, _ -> sendEqualizerCommand(MusicService.ACTION_EQ_DISABLE) }
+            .show()
     }
+
     private fun addToHistory(track: Track) {
         history.remove(track.id)
         history[track.id] = track
