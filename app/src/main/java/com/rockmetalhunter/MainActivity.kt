@@ -363,7 +363,7 @@ class MainActivity : AppCompatActivity() {
                         nowPlaying.text = "СЕЙЧАС ИГРАЕТ"
                         playerTrackTitle.text = track.name
                         playerArtist.text = track.artist
-                        if (track.artwork.isNotBlank()) loadCover(track.artwork) + "\\n" + track.artist
+                        if (track.artwork.isNotBlank()) loadCover(track.artwork)
                         playPauseButton.text = "⏸"
                     } catch (e: Exception) {
                         status.text = "Не удалось запустить трек: " + (e.localizedMessage ?: "ошибка плеера")
