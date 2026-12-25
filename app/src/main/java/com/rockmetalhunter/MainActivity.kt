@@ -167,7 +167,6 @@ class MainActivity : AppCompatActivity() {
             text = "Зараз грає: нічого не вибрано"
             setTextColor(0xFF8DECF0.toInt()); textSize = 11f; maxLines = 1; setPadding(dp(3), dp(4), dp(3), dp(2))
         }
-        mainPage.addView(nowPlaying)
         playerPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -179,7 +178,7 @@ class MainActivity : AppCompatActivity() {
             elevation = dp(10).toFloat()
         }
         val playerEyebrow = TextView(this).apply {
-            text = "●  ЗАРАЗ ГРАЄ  /  ROCK & METAL"
+            text = "●  ROCK & METAL PLAYER"
             textSize = 10f
             letterSpacing = 0.18f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -188,6 +187,21 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 0, 0, dp(5))
         }
         playerPanel.addView(playerEyebrow)
+        audioInfoTicker = TextView(this).apply {
+            text = "Виконавець • композиція • формат / бітрейт"
+            textSize = 13f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            letterSpacing = 0.025f
+            setTextColor(0xFF8DECF0.toInt())
+            gravity = Gravity.CENTER_VERTICAL
+            isSingleLine = true
+            ellipsize = android.text.TextUtils.TruncateAt.MARQUEE
+            marqueeRepeatLimit = -1
+            isSelected = true
+            setPadding(dp(8), dp(3), dp(8), dp(3))
+        }
+        playerPanel.addView(audioInfoTicker, LinearLayout.LayoutParams(-1, dp(30)))
+        playerPanel.addView(audioInfoTicker, LinearLayout.LayoutParams(-1, dp(30)))
         coverImage = ImageView(this).apply {
             background = roundedBackground(0xFF132638.toInt(), 0xFF4B9AAE.toInt()).apply { cornerRadius = dp(20).toFloat() }
             clipToOutline = true
@@ -223,20 +237,7 @@ class MainActivity : AppCompatActivity() {
         playerPanel.addView(auroraVisualizer, LinearLayout.LayoutParams(-1, dp(54)).apply {
             leftMargin = dp(18); rightMargin = dp(18); topMargin = dp(2); bottomMargin = dp(2)
         })
-        audioInfoTicker = TextView(this).apply {
-            text = "Виконавець • композиція • формат / бітрейт"
-            textSize = 13f
-            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
-            letterSpacing = 0.025f
-            setTextColor(0xFF8DECF0.toInt())
-            gravity = Gravity.CENTER_VERTICAL
-            isSingleLine = true
-            ellipsize = android.text.TextUtils.TruncateAt.MARQUEE
-            marqueeRepeatLimit = -1
-            isSelected = true
-            setPadding(dp(8), dp(3), dp(8), dp(3))
-        }
-        playerPanel.addView(audioInfoTicker, LinearLayout.LayoutParams(-1, dp(30)))
+
         timeLabel = TextView(this).apply {
             text = "0:00"
             textSize = 9f
