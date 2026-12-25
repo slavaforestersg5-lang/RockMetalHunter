@@ -425,7 +425,7 @@ class MainActivity : AppCompatActivity() {
         repeatButton.text = when (mode) {
             Player.REPEAT_MODE_ALL -> "🔁 ПОВТОР: УСІ ТРЕКИ"
             Player.REPEAT_MODE_ONE -> "🔂 ПОВТОР: ОДИН ТРЕК"
-            else -> "🔁 ПОВТОР: ВЫКЛ"
+            else -> "🔁 ПОВТОР: ВИМК."
         }
     }
 
@@ -623,7 +623,7 @@ class MainActivity : AppCompatActivity() {
             (if (index == currentIndex) "▶ " else "") + track.name + " — " + track.artist
         }.toTypedArray()
         AlertDialog.Builder(this)
-            .setTitle("Очередь воспроизведения")
+            .setTitle("Черга відтворення")
             .setItems(labels) { _, which ->
                 try {
                     p.seekTo(which, 0L)
@@ -645,7 +645,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderFavorites() {
         val tracks = favorites.values.toList()
-        status.text = "Обране: " + tracks.size + " треков"
+        status.text = "Обране: " + tracks.size + " треків"
         renderTracks(tracks)
         if (tracks.isEmpty()) status.text = "Поки порожньо. Додавай треки кнопкою ☆ До обраного."
     }
@@ -745,7 +745,7 @@ class MainActivity : AppCompatActivity() {
                         if (track.artwork.isNotBlank()) loadCover(track.artwork)
                         playPauseButton.text = "⏸"
                     } catch (e: Exception) {
-                        status.text = "Не вдалося запустити трек: " + (e.localizedMessage ?: "ошибка плеера")
+                        status.text = "Не вдалося запустити трек: " + (e.localizedMessage ?: "помилка програвача")
                         Toast.makeText(this@MainActivity, "Помилка запуску відтворення", Toast.LENGTH_LONG).show()
                     }
                 }
