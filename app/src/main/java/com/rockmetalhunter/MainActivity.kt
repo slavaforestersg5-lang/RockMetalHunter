@@ -38,7 +38,6 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         loadFavorites()
-        ContextCompat.startForegroundService(this, android.content.Intent(this, MusicService::class.java))
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 20, 24, 12); setBackgroundColor(0xFF101010.toInt()) }
         val title = TextView(this).apply { text = "ROCK\nMETAL HUNTER"; textSize = 27f; setTextColor(0xFFFF5722.toInt()); gravity = Gravity.CENTER; setPadding(0, 8, 0, 16) }
         root.addView(title)
