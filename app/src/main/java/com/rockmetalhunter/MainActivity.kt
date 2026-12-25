@@ -31,6 +31,7 @@ import java.util.concurrent.Executors
 private data class Track(val id: String, val name: String, val artist: String, val preview: String, val artwork: String)
 
 class MainActivity : AppCompatActivity() {
+    private var uiScale = 1f
     private val genres = listOf("Hard Rock", "Heavy Metal", "Death Metal", "Black Metal", "Power Metal", "Nu Metal", "Metalcore", "Alternative Rock")
     private val genreLabels = mapOf("Hard Rock" to "Хард-рок", "Heavy Metal" to "Хеві-метал", "Death Metal" to "Дез-метал", "Black Metal" to "Блек-метал", "Power Metal" to "Павер-метал", "Nu Metal" to "Ню-метал", "Metalcore" to "Металкор", "Alternative Rock" to "Альтернативний рок")
     private val executor = Executors.newSingleThreadExecutor()
@@ -63,6 +64,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val density = resources.displayMetrics.density
+        val screenWidthDp = resources.displayMetrics.widthPixels / density
+        val screenHeightDp = resources.configuration.screenHeightDp.toFloat()
+        uiScale = minOf(screenWidthDp / 393f, screenHeightDp / 780f).coerceIn(0.78f, 1.08f)
         loadFavorites()
         loadHistory()
         val mainPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(6), dp(14), dp(6)); setBackgroundColor(0xFF101010.toInt()) }
@@ -137,7 +142,7 @@ class MainActivity : AppCompatActivity() {
             elevation = dp(5).toFloat()
             contentDescription = "Обкладинка альбому"
         }
-        val compactCoverHeight = (resources.displayMetrics.heightPixels / resources.displayMetrics.density * 0.18f).toInt().coerceIn(118, 158)
+        val compactCoverHeight = (resources.configuration.screenHeightDp * 0.17f).toInt().coerceIn(100, 158)
         playerPanel.addView(coverImage, LinearLayout.LayoutParams(-1, dp(compactCoverHeight)).apply {
             leftMargin = dp(2); rightMargin = dp(2); bottomMargin = dp(4)
         })
@@ -392,7 +397,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density * uiScale).toInt().coerceAtLeast(if (value > 0) 1 else 0)
 
     private fun formatTime(ms: Long): String {
         val total = (ms / 1000).coerceAtLeast(0)
