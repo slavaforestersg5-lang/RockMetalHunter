@@ -202,15 +202,16 @@ class MainActivity : AppCompatActivity() {
         }
         playerPanel.addView(audioInfoTicker, LinearLayout.LayoutParams(-1, dp(30)))
         coverImage = ImageView(this).apply {
-            background = roundedBackground(0xFF132638.toInt(), 0xFF4B9AAE.toInt()).apply { cornerRadius = dp(20).toFloat() }
-            clipToOutline = true
-            scaleType = ImageView.ScaleType.FIT_CENTER
-            elevation = dp(5).toFloat()
+            // Artwork fills the available width without a frame or card background.
+            background = null
+            clipToOutline = false
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            elevation = 0f
             contentDescription = "Обкладинка альбому"
         }
-        val compactCoverHeight = (resources.configuration.screenHeightDp * 0.30f).toInt().coerceIn(150, 260)
+        val compactCoverHeight = (resources.configuration.screenHeightDp * 0.38f).toInt().coerceIn(190, 330)
         playerPanel.addView(coverImage, LinearLayout.LayoutParams(-1, dp(compactCoverHeight)).apply {
-            leftMargin = 0; rightMargin = 0; bottomMargin = dp(4)
+            leftMargin = -dp(14); rightMargin = -dp(14); bottomMargin = dp(2)
         })
         playerTrackTitle = TextView(this).apply {
             text = "Обери трек"
@@ -230,12 +231,12 @@ class MainActivity : AppCompatActivity() {
             setTextColor(0xFF9CB9CA.toInt())
             setPadding(0, 0, 0, dp(3))
         }
-        playerPanel.addView(playerTrackTitle)
-        playerPanel.addView(playerArtist)
         auroraVisualizer = AuroraVisualizerView(this).apply { setPlaying(false) }
         playerPanel.addView(auroraVisualizer, LinearLayout.LayoutParams(-1, dp(54)).apply {
             leftMargin = dp(18); rightMargin = dp(18); topMargin = dp(2); bottomMargin = dp(2)
         })
+        playerPanel.addView(playerTrackTitle)
+        playerPanel.addView(playerArtist)
 
         timeLabel = TextView(this).apply {
             text = "0:00"
