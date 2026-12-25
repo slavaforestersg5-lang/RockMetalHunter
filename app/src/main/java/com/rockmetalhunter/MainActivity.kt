@@ -91,19 +91,6 @@ class MainActivity : AppCompatActivity() {
         actions.addView(favoritesButton, LinearLayout.LayoutParams(0, -2, 1f))
         root.addView(actions)
         root.addView(Button(this).apply { text = "ЭКВАЛАЙЗЕР"; isAllCaps = false; setOnClickListener { showEqualizerDialog() } })
-        val resultsHeading = TextView(this).apply {
-            text = "НАЙДЕННЫЕ ТРЕКИ"
-            textSize = 16f
-            setTextColor(0xFFFF7043.toInt())
-            setPadding(4, 12, 4, 6)
-        }
-        root.addView(resultsHeading)
-        // The results live directly inside the page scroll view.
-        // Avoid nested vertical ScrollViews: on compact phones the inner list
-        // can appear stuck and show only its first couple of rows.
-        results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(results, LinearLayout.LayoutParams(-1, -2))
-
         nowPlaying = TextView(this).apply {
             text = "Сейчас играет: ничего не выбрано"
             setTextColor(0xFFFFB74D.toInt()); textSize = 14f; setPadding(4, 10, 4, 4)
@@ -208,6 +195,19 @@ class MainActivity : AppCompatActivity() {
             text = "☷ ОЧЕРЕДЬ ВОСПРОИЗВЕДЕНИЯ"; isAllCaps = false
             setOnClickListener { showPlaybackQueue() }
         })
+        val resultsHeading = TextView(this).apply {
+            text = "НАЙДЕННЫЕ ТРЕКИ"
+            textSize = 16f
+            setTextColor(0xFFFF7043.toInt())
+            setPadding(4, 12, 4, 6)
+        }
+        root.addView(resultsHeading)
+        // The results live directly inside the page scroll view.
+        // Avoid nested vertical ScrollViews: on compact phones the inner list
+        // can appear stuck and show only its first couple of rows.
+        results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        root.addView(results, LinearLayout.LayoutParams(-1, -2))
+
         val note = TextView(this).apply { text = "Короткие превью из каталога Apple. Полные треки и офлайн-загрузка требуют легальных музыкальных источников."; setTextColor(0xFFAAAAAA.toInt()); textSize = 12f; setPadding(0, 8, 0, 12) }
         root.addView(note)
         val pageScroll = ScrollView(this).apply { setFillViewport(true) }
