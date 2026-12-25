@@ -288,7 +288,7 @@ class MainActivity : AppCompatActivity() {
                 status.text = "Не удалось подключить плеер: " + (e.localizedMessage ?: "ошибка")
             }
         }, ContextCompat.getMainExecutor(this))
-        root.post { search(selectedGenre) }
+        mainPage.post { search(selectedGenre) }
     }
 
     private fun search(genre: String) {
