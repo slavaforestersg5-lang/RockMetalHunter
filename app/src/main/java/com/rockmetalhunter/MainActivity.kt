@@ -32,6 +32,7 @@ private data class Track(val id: String, val name: String, val artist: String, v
 class MainActivity : AppCompatActivity() {
     private val genres = listOf("Hard Rock", "Heavy Metal", "Death Metal", "Black Metal", "Power Metal", "Nu Metal", "Metalcore", "Alternative Rock")
     private val executor = Executors.newSingleThreadExecutor()
+    private val thumbnailExecutor = Executors.newFixedThreadPool(2)
     private lateinit var results: LinearLayout
     private lateinit var status: TextView
     private lateinit var favoritesButton: Button
@@ -561,13 +562,54 @@ class MainActivity : AppCompatActivity() {
         if (tracks.isEmpty()) status.text = "Пока пусто. Добавляй треки кнопкой ☆ В избранное."
     }
 
+    private fun loadTrackThumbnail(imageView: ImageView, artworkUrl: String, trackId: String) {
+        imageView.tag = trackId
+        val thumbnailUrl = artworkUrl.replace("600x600bb", "100x100bb")
+        thumbnailExecutor.execute {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL(thumbnailUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                    instanceFollowRedirects = true
+                }
+                val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) }
+                if (bitmap != null) {
+                    runOnUiThread {
+                        if (imageView.tag == trackId) imageView.setImageBitmap(bitmap)
+                    }
+                }
+            } catch (_: Exception) {
+                // Keep the lightweight placeholder if an artwork cannot be loaded.
+            } finally {
+                connection?.disconnect()
+            }
+        }
+    }
+
     private fun renderTracks(tracks: List<Track>) {
         results.removeAllViews()
-        tracks.forEach { track ->
+        tracks.forEachIndexed { index, track ->
             val row = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                setPadding(dp(14), dp(12), dp(14), dp(10))
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(10), dp(10), dp(10), dp(10))
                 background = roundedBackground(0xFF1B1B1B.toInt())
+            }
+            val thumbnail = ImageView(this).apply {
+                layoutParams = LinearLayout.LayoutParams(dp(68), dp(68)).apply {
+                    rightMargin = dp(12)
+                }
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                setBackgroundColor(0xFF292929.toInt())
+                setImageResource(android.R.drawable.ic_media_play)
+                contentDescription = "Обложка: " + track.name
+            }
+            if (index < 40 && track.artwork.isNotBlank()) {
+                loadTrackThumbnail(thumbnail, track.artwork, track.id)
+            }
+            val details = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
             }
             val label = TextView(this).apply {
                 text = track.name
@@ -635,9 +677,11 @@ class MainActivity : AppCompatActivity() {
             }
             buttons.addView(play, LinearLayout.LayoutParams(0, -2, 1f))
             buttons.addView(favorite, LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(label)
-            row.addView(artist)
-            row.addView(buttons)
+            details.addView(label)
+            details.addView(artist)
+            details.addView(buttons)
+            row.addView(thumbnail)
+            row.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
             val params = LinearLayout.LayoutParams(-1, -2).apply {
                 bottomMargin = dp(9)
             }
@@ -703,6 +747,7 @@ class MainActivity : AppCompatActivity() {
         controllerFuture?.let { MediaController.releaseFuture(it) }
         progressHandler.removeCallbacksAndMessages(null)
         executor.shutdownNow()
+        thumbnailExecutor.shutdownNow()
         super.onDestroy()
     }
 }
