@@ -104,8 +104,32 @@ class MainActivity : AppCompatActivity() {
         loadHistory()
         loadLocalLibrary()
         mainPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(6), dp(14), dp(6)); setBackgroundColor(0xFF080D18.toInt()) }
-        appTitle = TextView(this).apply { text = "ROCK  METAL HUNTER"; textSize = 18f; typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD); setTextColor(0xFF83E9F2.toInt()); gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(4)) }
-        mainPage.addView(appTitle)
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        skinButton = Button(this).apply {
+            text = "☰"
+            textSize = 23f
+            isAllCaps = false
+            minWidth = dp(44)
+            minHeight = dp(42)
+            setPadding(0, 0, 0, 0)
+            background = roundedBackground(0xFF142638.toInt(), 0xFF4A91A5.toInt())
+            setOnClickListener { showSkinPicker() }
+            contentDescription = "Вибір оформлення плеєра"
+        }
+        header.addView(skinButton, LinearLayout.LayoutParams(dp(48), dp(42)))
+        appTitle = TextView(this).apply {
+            text = "ROCK  METAL HUNTER"
+            textSize = 18f
+            typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD)
+            setTextColor(0xFF83E9F2.toInt())
+            gravity = Gravity.CENTER
+            setPadding(0, dp(2), 0, dp(4))
+        }
+        header.addView(appTitle, LinearLayout.LayoutParams(0, -2, 1f))
+        mainPage.addView(header)
         status = TextView(this).apply { text = ""; visibility = View.GONE; setTextColor(0xFF9CB6C8.toInt()); textSize = 11f; maxLines = 1; setPadding(0, 0, 0, dp(2)) }
         searchInput = EditText(this).apply {
             hint = "Назва гурту або пісні"
@@ -333,13 +357,31 @@ class MainActivity : AppCompatActivity() {
             setPadding(18, 20, 18, 16)
             setBackgroundColor(0xFF080D18.toInt())
         }
+        val resultsHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val backButton = Button(this).apply {
+            text = "←"
+            textSize = 25f
+            isAllCaps = false
+            minWidth = dp(48)
+            minHeight = dp(44)
+            setPadding(0, 0, 0, 0)
+            contentDescription = "Назад до плеєра"
+            setOnClickListener {
+                horizontalPages.smoothScrollTo(0, 0)
+            }
+        }
+        resultsHeader.addView(backButton, LinearLayout.LayoutParams(dp(52), dp(44)))
         val resultsHeading = TextView(this).apply {
             text = "ЗНАЙДЕНІ ТРЕКИ"
             textSize = 21f
             setTextColor(0xFF83E9F2.toInt())
             setPadding(4, 8, 4, 14)
         }
-        resultsPage.addView(resultsHeading)
+        resultsHeader.addView(resultsHeading, LinearLayout.LayoutParams(0, -2, 1f))
+        resultsPage.addView(resultsHeader)
         results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         resultsPage.addView(results, LinearLayout.LayoutParams(-1, -2))
         val note = TextView(this).apply {
