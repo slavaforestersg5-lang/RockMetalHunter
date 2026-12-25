@@ -261,7 +261,8 @@ class MainActivity : AppCompatActivity() {
         playbackModes.addView(shuffleButton, LinearLayout.LayoutParams(0, dp(32), 1f).apply { rightMargin = dp(4) })
         playbackModes.addView(repeatButton, LinearLayout.LayoutParams(0, dp(32), 1f).apply { leftMargin = dp(4) })
         playerPanel.addView(playbackModes)
-        mainPage.addView(playerPanel)
+        // Let the player panel use the remaining viewport height.
+        mainPage.addView(playerPanel, LinearLayout.LayoutParams(-1, 0, 1f))
         val playerActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         playerActions.addView(Button(this).apply { text = "☷ ЧЕРГА"; textSize = 10f; isAllCaps = false; minHeight = dp(32); setPadding(0, 0, 0, 0); setOnClickListener { showPlaybackQueue() } }, LinearLayout.LayoutParams(0, dp(34), 1f).apply { rightMargin = dp(4) })
         playerActions.addView(Button(this).apply { text = "⛶ НА ВЕСЬ ЕКРАН"; textSize = 10f; isAllCaps = false; minHeight = dp(32); setPadding(0, 0, 0, 0); setOnClickListener { showFullPlayerDialog() } }, LinearLayout.LayoutParams(0, dp(34), 1f).apply { leftMargin = dp(4) })
@@ -291,28 +292,6 @@ class MainActivity : AppCompatActivity() {
             clipToPadding = false
             isVerticalScrollBarEnabled = false
             addView(mainPage)
-        }
-        // Fit the player page to the real app viewport after system bars are applied.
-        mainScroll.viewTreeObserver.addOnGlobalLayoutListener {
-            val availableHeight = mainScroll.height
-            val availableWidth = mainScroll.width
-            if (availableHeight > 0 && availableWidth > 0) {
-                mainPage.measure(
-                    View.MeasureSpec.makeMeasureSpec(availableWidth, View.MeasureSpec.EXACTLY),
-                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-                )
-                val contentHeight = mainPage.measuredHeight
-                if (contentHeight > 0) {
-                    val verticalFit = (availableHeight.toFloat() / contentHeight.toFloat()).coerceAtMost(1f)
-                    mainPage.pivotY = 0f
-                    mainPage.scaleY = verticalFit
-                    val params = mainPage.layoutParams
-                    if (params != null && params.height != availableHeight) {
-                        params.height = availableHeight
-                        mainPage.layoutParams = params
-                    }
-                }
-            }
         }
         val tracksScroll = ScrollView(this).apply { isFillViewport = true; addView(resultsPage) }
         horizontalPages = HorizontalScrollView(this).apply {
