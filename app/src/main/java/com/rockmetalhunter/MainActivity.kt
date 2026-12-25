@@ -1020,8 +1020,11 @@ class MainActivity : AppCompatActivity() {
                 showLocalLibrary()
             }
         }, LinearLayout.LayoutParams(0, -2, 1f))
-        results.addView(actions)
-        if (tracks.isNotEmpty()) renderTracks(tracks) else {
+        if (tracks.isNotEmpty()) {
+            renderTracks(tracks)
+            results.addView(actions, 0)
+        } else {
+            results.addView(actions)
             results.addView(TextView(this).apply {
                 text = "Тут з’являться вибрані аудіофайли з телефона. Натисни «Додати музику»."
                 setTextColor(0xFFE0E0E0.toInt()); textSize = 14f; setPadding(dp(8), dp(16), dp(8), dp(16))
