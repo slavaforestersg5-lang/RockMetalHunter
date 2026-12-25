@@ -36,6 +36,7 @@ class MainActivity : AppCompatActivity() {
     private var selectedGenre = "Heavy Metal"
     private var showingFavorites = false
     private var currentTracks = emptyList<Track>()
+    private var playbackQueue = emptyList<Track>()
     private val favorites = LinkedHashMap<String, Track>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -86,6 +87,10 @@ class MainActivity : AppCompatActivity() {
         playerControls.addView(playPauseButton, LinearLayout.LayoutParams(0, -2, 1f))
         playerControls.addView(nextButton, LinearLayout.LayoutParams(0, -2, 1f))
         root.addView(playerControls)
+        root.addView(Button(this).apply {
+            text = "☷ ОЧЕРЕДЬ ВОСПРОИЗВЕДЕНИЯ"; isAllCaps = false
+            setOnClickListener { showPlaybackQueue() }
+        })
         val note = TextView(this).apply { text = "Короткие превью из каталога Apple. Полные треки и офлайн-загрузка требуют легальных музыкальных источников."; setTextColor(0xFFAAAAAA.toInt()); textSize = 12f; setPadding(0, 8, 0, 12) }
         root.addView(note)
         val scroll = ScrollView(this)
@@ -148,6 +153,30 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun showPlaybackQueue() {
+        val p = controller
+        if (p == null || playbackQueue.isEmpty()) {
+            Toast.makeText(this, "Сначала запусти трек из списка", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val currentIndex = p.currentMediaItemIndex
+        val labels = playbackQueue.mapIndexed { index, track ->
+            (if (index == currentIndex) "▶ " else "") + track.name + " — " + track.artist
+        }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Очередь воспроизведения")
+            .setItems(labels) { _, which ->
+                try {
+                    p.seekTo(which, 0L)
+                    p.play()
+                } catch (_: Exception) {
+                    status.text = "Не удалось переключить трек"
+                }
+            }
+            .setPositiveButton("Закрыть", null)
+            .show()
+    }
+
     private fun renderFavorites() {
         val tracks = favorites.values.toList()
         status.text = "Избранное: " + tracks.size + " треков"
@@ -168,7 +197,8 @@ class MainActivity : AppCompatActivity() {
                     if (p == null) { status.text = "Плеер подключается, попробуй ещё раз"; return@setOnClickListener }
                     try {
                         status.text = "Подключаю аудио…"
-                        val queue = tracks.map { item ->
+                        playbackQueue = tracks.toList()
+                        val queue = playbackQueue.map { item ->
                             MediaItem.Builder()
                                 .setUri(item.preview)
                                 .setMediaMetadata(MediaMetadata.Builder().setTitle(item.name).setArtist(item.artist).build())
