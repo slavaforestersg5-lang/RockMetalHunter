@@ -32,6 +32,7 @@ private data class Track(val id: String, val name: String, val artist: String, v
 
 class MainActivity : AppCompatActivity() {
     private val genres = listOf("Hard Rock", "Heavy Metal", "Death Metal", "Black Metal", "Power Metal", "Nu Metal", "Metalcore", "Alternative Rock")
+    private val genreLabels = mapOf("Hard Rock" to "Хард-рок", "Heavy Metal" to "Хеві-метал", "Death Metal" to "Дез-метал", "Black Metal" to "Блек-метал", "Power Metal" to "Павер-метал", "Nu Metal" to "Ню-метал", "Metalcore" to "Металкор", "Alternative Rock" to "Альтернативний рок")
     private val executor = Executors.newSingleThreadExecutor()
     private val thumbnailExecutor = Executors.newFixedThreadPool(2)
     private lateinit var results: LinearLayout
@@ -67,17 +68,17 @@ class MainActivity : AppCompatActivity() {
         val mainPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(6), dp(14), dp(6)); setBackgroundColor(0xFF101010.toInt()) }
         val title = TextView(this).apply { text = "ROCK  METAL HUNTER"; textSize = 21f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(0xFFFF5722.toInt()); gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(4)) }
         mainPage.addView(title)
-        status = TextView(this).apply { text = "Выбери жанр и ищи музыку"; setTextColor(0xFFE0E0E0.toInt()); textSize = 11f; maxLines = 1; setPadding(0, 0, 0, dp(2)) }
+        status = TextView(this).apply { text = "Обери жанр і шукай музику"; setTextColor(0xFFE0E0E0.toInt()); textSize = 11f; maxLines = 1; setPadding(0, 0, 0, dp(2)) }
         mainPage.addView(status)
         val genreScroll = HorizontalScrollView(this)
         val genreRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         genres.forEach { genre ->
-            val b = Button(this).apply { text = genre; textSize = 10f; isAllCaps = false; minHeight = dp(34); minWidth = 0; setPadding(dp(5), 0, dp(5), 0); setOnClickListener { selectedGenre = genre; showingFavorites = false; showingHistory = false; search(genre) } }
+            val b = Button(this).apply { text = genreLabels[genre] ?: genre; contentDescription = genre;  textSize = 10f; isAllCaps = false; minHeight = dp(34); minWidth = 0; setPadding(dp(5), 0, dp(5), 0); setOnClickListener { selectedGenre = genre; showingFavorites = false; showingHistory = false; search(genre) } }
             genreRow.addView(b)
         }
         genreScroll.addView(genreRow); mainPage.addView(genreScroll)
         searchInput = EditText(this).apply {
-            hint = "Название группы или песни"
+            hint = "Назва гурту або пісні"
             setHintTextColor(0xFFAAAAAA.toInt())
             setTextColor(0xFFFFFFFF.toInt())
             setSingleLine(true)
@@ -88,7 +89,7 @@ class MainActivity : AppCompatActivity() {
         mainPage.addView(searchInput)
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val searchButton = Button(this).apply {
-            text = "ИСКАТЬ"; isAllCaps = false
+            text = "ШУКАТИ"; isAllCaps = false
             setOnClickListener {
                 showingFavorites = false
                 showingHistory = false
@@ -96,16 +97,16 @@ class MainActivity : AppCompatActivity() {
                 search(query)
             }
         }
-        favoritesButton = Button(this).apply { text = "★ ИЗБРАННОЕ (" + favorites.size + ")"; isAllCaps = false; setOnClickListener { showingFavorites = true; showingHistory = false; renderFavorites(); horizontalPages.post { horizontalPages.smoothScrollTo(horizontalPages.width, 0) } } }
+        favoritesButton = Button(this).apply { text = "★ ОБРАНЕ (" + favorites.size + ")"; isAllCaps = false; setOnClickListener { showingFavorites = true; showingHistory = false; renderFavorites(); horizontalPages.post { horizontalPages.smoothScrollTo(horizontalPages.width, 0) } } }
         actions.addView(searchButton, LinearLayout.LayoutParams(0, -2, 1f))
         actions.addView(favoritesButton, LinearLayout.LayoutParams(0, -2, 1f))
         mainPage.addView(actions)
         val utilityActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        utilityActions.addView(Button(this).apply { text = "◷ ИСТОРИЯ"; textSize = 10f; isAllCaps = false; minHeight = dp(34); setPadding(0, 0, 0, 0); setOnClickListener { showingFavorites = false; showingHistory = true; renderHistory(); horizontalPages.post { horizontalPages.smoothScrollTo(horizontalPages.width, 0) } } }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { rightMargin = dp(4) })
-        utilityActions.addView(Button(this).apply { text = "ЭКВАЛАЙЗЕР"; textSize = 10f; isAllCaps = false; minHeight = dp(34); setPadding(0, 0, 0, 0); setOnClickListener { showEqualizerDialog() } }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { leftMargin = dp(4) })
+        utilityActions.addView(Button(this).apply { text = "◷ ІСТОРІЯ"; textSize = 10f; isAllCaps = false; minHeight = dp(34); setPadding(0, 0, 0, 0); setOnClickListener { showingFavorites = false; showingHistory = true; renderHistory(); horizontalPages.post { horizontalPages.smoothScrollTo(horizontalPages.width, 0) } } }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { rightMargin = dp(4) })
+        utilityActions.addView(Button(this).apply { text = "ЕКВАЛАЙЗЕР"; textSize = 10f; isAllCaps = false; minHeight = dp(34); setPadding(0, 0, 0, 0); setOnClickListener { showEqualizerDialog() } }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { leftMargin = dp(4) })
         mainPage.addView(utilityActions)
         nowPlaying = TextView(this).apply {
-            text = "Сейчас играет: ничего не выбрано"
+            text = "Зараз грає: нічого не вибрано"
             setTextColor(0xFFFFB74D.toInt()); textSize = 11f; maxLines = 1; setPadding(dp(3), dp(4), dp(3), dp(2))
         }
         mainPage.addView(nowPlaying)
@@ -120,7 +121,7 @@ class MainActivity : AppCompatActivity() {
             elevation = dp(10).toFloat()
         }
         val playerEyebrow = TextView(this).apply {
-            text = "●  NOW PLAYING  /  ROCK & METAL"
+            text = "●  ЗАРАЗ ГРАЄ  /  ROCK & METAL"
             textSize = 10f
             letterSpacing = 0.18f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
@@ -134,14 +135,14 @@ class MainActivity : AppCompatActivity() {
             clipToOutline = true
             scaleType = ImageView.ScaleType.CENTER_CROP
             elevation = dp(5).toFloat()
-            contentDescription = "Обложка альбома"
+            contentDescription = "Обкладинка альбому"
         }
         val compactCoverHeight = (resources.displayMetrics.heightPixels / resources.displayMetrics.density * 0.18f).toInt().coerceIn(118, 158)
         playerPanel.addView(coverImage, LinearLayout.LayoutParams(-1, dp(compactCoverHeight)).apply {
             leftMargin = dp(2); rightMargin = dp(2); bottomMargin = dp(4)
         })
         playerTrackTitle = TextView(this).apply {
-            text = "Выбери трек"
+            text = "Обери трек"
             textSize = 17f
             typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
@@ -214,7 +215,7 @@ class MainActivity : AppCompatActivity() {
         playerPanel.addView(playerControls)
         shuffleButton = Button(this).apply {
             isAllCaps = false
-            text = "⤨  ПЕРЕМЕШИВАНИЕ  ВЫКЛ"
+            text = "⤨  ПЕРЕМІШУВАННЯ  ВИМК."
             textSize = 11f
             setTextColor(0xFFE8DDE3.toInt())
             background = roundedBackground(0xFF29242D.toInt(), 0xFF51404B.toInt())
@@ -224,12 +225,12 @@ class MainActivity : AppCompatActivity() {
                 controller?.let { p ->
                     p.shuffleModeEnabled = !p.shuffleModeEnabled
                     updateShuffleButton(p.shuffleModeEnabled)
-                } ?: run { status.text = "Плеер ещё подключается" }
+                } ?: run { status.text = "Програвач ще підключається" }
             }
         }
         repeatButton = Button(this).apply {
             isAllCaps = false
-            text = "↻  ПОВТОР  ВЫКЛ"
+            text = "↻  ПОВТОР  ВИМК."
             textSize = 11f
             setTextColor(0xFFE8DDE3.toInt())
             background = roundedBackground(0xFF29242D.toInt(), 0xFF51404B.toInt())
@@ -243,7 +244,7 @@ class MainActivity : AppCompatActivity() {
                         else -> Player.REPEAT_MODE_OFF
                     }
                     updateRepeatButton(p.repeatMode)
-                } ?: run { status.text = "Плеер ещё подключается" }
+                } ?: run { status.text = "Програвач ще підключається" }
             }
         }
         val playbackModes = LinearLayout(this).apply {
@@ -256,8 +257,8 @@ class MainActivity : AppCompatActivity() {
         playerPanel.addView(playbackModes)
         mainPage.addView(playerPanel)
         val playerActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        playerActions.addView(Button(this).apply { text = "☷ ОЧЕРЕДЬ"; textSize = 10f; isAllCaps = false; minHeight = dp(32); setPadding(0, 0, 0, 0); setOnClickListener { showPlaybackQueue() } }, LinearLayout.LayoutParams(0, dp(34), 1f).apply { rightMargin = dp(4) })
-        playerActions.addView(Button(this).apply { text = "⛶ ПОЛНЫЙ ЭКРАН"; textSize = 10f; isAllCaps = false; minHeight = dp(32); setPadding(0, 0, 0, 0); setOnClickListener { showFullPlayerDialog() } }, LinearLayout.LayoutParams(0, dp(34), 1f).apply { leftMargin = dp(4) })
+        playerActions.addView(Button(this).apply { text = "☷ ЧЕРГА"; textSize = 10f; isAllCaps = false; minHeight = dp(32); setPadding(0, 0, 0, 0); setOnClickListener { showPlaybackQueue() } }, LinearLayout.LayoutParams(0, dp(34), 1f).apply { rightMargin = dp(4) })
+        playerActions.addView(Button(this).apply { text = "⛶ НА ВЕСЬ ЕКРАН"; textSize = 10f; isAllCaps = false; minHeight = dp(32); setPadding(0, 0, 0, 0); setOnClickListener { showFullPlayerDialog() } }, LinearLayout.LayoutParams(0, dp(34), 1f).apply { leftMargin = dp(4) })
         mainPage.addView(playerActions)
         val resultsPage = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -265,7 +266,7 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(0xFF101010.toInt())
         }
         val resultsHeading = TextView(this).apply {
-            text = "НАЙДЕННЫЕ ТРЕКИ"
+            text = "ЗНАЙДЕНІ ТРЕКИ"
             textSize = 21f
             setTextColor(0xFFFF7043.toInt())
             setPadding(4, 8, 4, 14)
@@ -274,7 +275,7 @@ class MainActivity : AppCompatActivity() {
         results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         resultsPage.addView(results, LinearLayout.LayoutParams(-1, -2))
         val note = TextView(this).apply {
-            text = "Короткие превью из каталога Apple. Полные треки и офлайн-загрузка требуют легальных музыкальных источников."
+            text = "Короткі фрагменти з каталогу Apple. Повні треки та завантаження офлайн залежать від доступних музичних джерел."
             setTextColor(0xFFAAAAAA.toInt()); textSize = 12f; setPadding(0, 12, 0, 12)
         }
         resultsPage.addView(note)
@@ -315,13 +316,13 @@ class MainActivity : AppCompatActivity() {
                 updateRepeatButton(controller?.repeatMode ?: Player.REPEAT_MODE_OFF)
                 controller?.addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
-                        status.text = "Ошибка аудио: " + (error.localizedMessage ?: "не удалось воспроизвести трек")
-                        Toast.makeText(this@MainActivity, "Не удалось запустить аудио", Toast.LENGTH_LONG).show()
+                        status.text = "Помилка відтворення: " + (error.localizedMessage ?: "не вдалося відтворити трек")
+                        Toast.makeText(this@MainActivity, "Не вдалося запустити відтворення", Toast.LENGTH_LONG).show()
                     }
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                        val title = mediaItem?.mediaMetadata?.title?.toString() ?: "неизвестный трек"
+                        val title = mediaItem?.mediaMetadata?.title?.toString() ?: "невідомий трек"
                         val artist = mediaItem?.mediaMetadata?.artist?.toString() ?: ""
-                        nowPlaying.text = "СЕЙЧАС ИГРАЕТ"
+                        nowPlaying.text = "ЗАРАЗ ГРАЄ"
                         playerTrackTitle.text = title
                         playerArtist.text = artist
                         val artwork = mediaItem?.mediaMetadata?.artworkUri?.toString()
@@ -341,7 +342,7 @@ class MainActivity : AppCompatActivity() {
                     }
                 })
             } catch (e: Exception) {
-                status.text = "Не удалось подключить плеер: " + (e.localizedMessage ?: "ошибка")
+                status.text = "Не вдалося підключити програвач: " + (e.localizedMessage ?: "помилка")
             }
         }, ContextCompat.getMainExecutor(this))
         mainPage.post { search(selectedGenre) }
@@ -349,7 +350,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun search(genre: String) {
         showingFavorites = false
-        status.text = "Ищу: " + genre + "…"
+        status.text = "Шукаю: " + genre + "…"
         results.removeAllViews()
         executor.execute {
             try {
@@ -363,16 +364,16 @@ class MainActivity : AppCompatActivity() {
                     val item = array.getJSONObject(i)
                     if (!item.has("previewUrl")) continue
                     val artwork = item.optString("artworkUrl100", "").replace("100x100bb", "600x600bb")
-                    tracks.add(Track(item.optString("trackId", item.optString("previewUrl")), item.optString("trackName", "Unknown track"), item.optString("artistName", "Unknown artist"), item.optString("previewUrl"), artwork))
+                    tracks.add(Track(item.optString("trackId", item.optString("previewUrl")), item.optString("trackName", "Невідомий трек"), item.optString("artistName", "Невідомий виконавець"), item.optString("previewUrl"), artwork))
                 }
                 runOnUiThread {
                     currentTracks = tracks
-                    status.text = "Найдено превью: " + tracks.size
+                    status.text = "Знайдено фрагментів: " + tracks.size
                     renderTracks(tracks)
                     horizontalPages.post { horizontalPages.smoothScrollTo(horizontalPages.width, 0) }
-                    if (tracks.isEmpty()) status.text = "Превью не найдены. Попробуй другой жанр."
+                    if (tracks.isEmpty()) status.text = "Фрагментів не знайдено. Спробуй інший жанр."
                 }
-            } catch (e: Exception) { runOnUiThread { status.text = "Ошибка поиска. Проверь интернет и попробуй снова." } }
+            } catch (e: Exception) { runOnUiThread { status.text = "Помилка пошуку. Перевір інтернет і спробуй ще раз." } }
         }
     }
 
@@ -416,13 +417,13 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateShuffleButton(enabled: Boolean) {
         if (!::shuffleButton.isInitialized) return
-        shuffleButton.text = if (enabled) "🔀 ПЕРЕМЕШИВАНИЕ: ВКЛ" else "🔀 ПЕРЕМЕШИВАНИЕ: ВЫКЛ"
+        shuffleButton.text = if (enabled) "🔀 ПЕРЕМІШУВАННЯ: УВІМК." else "🔀 ПЕРЕМІШУВАННЯ: ВИМК."
     }
 
     private fun updateRepeatButton(mode: Int) {
         if (!::repeatButton.isInitialized) return
         repeatButton.text = when (mode) {
-            Player.REPEAT_MODE_ALL -> "🔁 ПОВТОР: ВСЕ ТРЕКИ"
+            Player.REPEAT_MODE_ALL -> "🔁 ПОВТОР: УСІ ТРЕКИ"
             Player.REPEAT_MODE_ONE -> "🔂 ПОВТОР: ОДИН ТРЕК"
             else -> "🔁 ПОВТОР: ВЫКЛ"
         }
@@ -431,7 +432,7 @@ class MainActivity : AppCompatActivity() {
     private fun showFullPlayerDialog() {
         val p = controller
         if (p == null || p.mediaItemCount == 0) {
-            Toast.makeText(this, "Сначала запусти трек из списка", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Спочатку запусти трек зі списку", Toast.LENGTH_SHORT).show()
             return
         }
 
@@ -447,7 +448,7 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
         }
         val heading = TextView(this).apply {
-            text = "NOW PLAYING"
+            text = "ЗАРАЗ ГРАЄ"
             textSize = 15f
             setTextColor(0xFFFF7043.toInt())
             gravity = Gravity.CENTER_VERTICAL
@@ -463,7 +464,7 @@ class MainActivity : AppCompatActivity() {
         val artwork = ImageView(this).apply {
             scaleType = ImageView.ScaleType.CENTER_CROP
             setBackgroundColor(0xFF292929.toInt())
-            contentDescription = "Обложка текущего альбома"
+            contentDescription = "Обкладинка поточного альбому"
             setImageResource(android.R.drawable.ic_media_play)
         }
         page.addView(artwork, LinearLayout.LayoutParams(-1, dp(280)).apply {
@@ -472,7 +473,7 @@ class MainActivity : AppCompatActivity() {
         })
 
         val fullTitle = TextView(this).apply {
-            text = p.currentMediaItem?.mediaMetadata?.title?.toString() ?: "Неизвестный трек"
+            text = p.currentMediaItem?.mediaMetadata?.title?.toString() ?: "Невідомий трек"
             textSize = 22f
             gravity = Gravity.CENTER
             setTextColor(0xFFFFFFFF.toInt())
@@ -540,19 +541,19 @@ class MainActivity : AppCompatActivity() {
         }
         val fullShuffle = Button(this).apply {
             isAllCaps = false
-            text = if (p.shuffleModeEnabled) "🔀 Перемешивание: ВКЛ" else "🔀 Перемешивание: ВЫКЛ"
+            text = if (p.shuffleModeEnabled) "🔀 Перемішування: УВІМК." else "🔀 Перемішування: ВИМК."
             setOnClickListener {
                 p.shuffleModeEnabled = !p.shuffleModeEnabled
-                text = if (p.shuffleModeEnabled) "🔀 Перемешивание: ВКЛ" else "🔀 Перемешивание: ВЫКЛ"
+                text = if (p.shuffleModeEnabled) "🔀 Перемішування: УВІМК." else "🔀 Перемішування: ВИМК."
                 updateShuffleButton(p.shuffleModeEnabled)
             }
         }
         val fullRepeat = Button(this).apply {
             isAllCaps = false
             text = when (p.repeatMode) {
-                Player.REPEAT_MODE_ALL -> "🔁 Повтор всех"
+                Player.REPEAT_MODE_ALL -> "🔁 Повтор усіх"
                 Player.REPEAT_MODE_ONE -> "🔂 Повтор одного"
-                else -> "Повтор: выкл"
+                else -> "Повтор: вимк."
             }
             setOnClickListener {
                 p.repeatMode = when (p.repeatMode) {
@@ -561,9 +562,9 @@ class MainActivity : AppCompatActivity() {
                     else -> Player.REPEAT_MODE_OFF
                 }
                 text = when (p.repeatMode) {
-                    Player.REPEAT_MODE_ALL -> "🔁 Повтор всех"
+                    Player.REPEAT_MODE_ALL -> "🔁 Повтор усіх"
                     Player.REPEAT_MODE_ONE -> "🔂 Повтор одного"
-                    else -> "Повтор: выкл"
+                    else -> "Повтор: вимк."
                 }
                 updateRepeatButton(p.repeatMode)
             }
@@ -603,7 +604,7 @@ class MainActivity : AppCompatActivity() {
                 fullTimes.text = formatTime(position) + "                              " + formatTime(duration)
                 fullPlay.text = if (p.isPlaying) "⏸" else "▶"
                 val item = p.currentMediaItem
-                fullTitle.text = item?.mediaMetadata?.title?.toString() ?: "Неизвестный трек"
+                fullTitle.text = item?.mediaMetadata?.title?.toString() ?: "Невідомий трек"
                 fullArtist.text = item?.mediaMetadata?.artist?.toString() ?: ""
                 progressHandler.postDelayed(this, 400)
             }
@@ -614,7 +615,7 @@ class MainActivity : AppCompatActivity() {
     private fun showPlaybackQueue() {
         val p = controller
         if (p == null || playbackQueue.isEmpty()) {
-            Toast.makeText(this, "Сначала запусти трек из списка", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "Спочатку запусти трек зі списку", Toast.LENGTH_SHORT).show()
             return
         }
         val currentIndex = p.currentMediaItemIndex
@@ -628,25 +629,25 @@ class MainActivity : AppCompatActivity() {
                     p.seekTo(which, 0L)
                     p.play()
                 } catch (_: Exception) {
-                    status.text = "Не удалось переключить трек"
+                    status.text = "Не вдалося перемкнути трек"
                 }
             }
-            .setPositiveButton("Закрыть", null)
+            .setPositiveButton("Закрити", null)
             .show()
     }
 
     private fun renderHistory() {
         val tracks = history.values.toList().asReversed()
-        status.text = "История: " + tracks.size + " последних треков"
+        status.text = "Історія: " + tracks.size + " останніх треків"
         renderTracks(tracks)
-        if (tracks.isEmpty()) status.text = "История пока пуста. Запусти любой трек — он появится здесь."
+        if (tracks.isEmpty()) status.text = "Історія поки порожня. Увімкни будь-який трек — він з’явиться тут."
     }
 
     private fun renderFavorites() {
         val tracks = favorites.values.toList()
-        status.text = "Избранное: " + tracks.size + " треков"
+        status.text = "Обране: " + tracks.size + " треков"
         renderTracks(tracks)
-        if (tracks.isEmpty()) status.text = "Пока пусто. Добавляй треки кнопкой ☆ В избранное."
+        if (tracks.isEmpty()) status.text = "Поки порожньо. Додавай треки кнопкою ☆ До обраного."
     }
 
     private fun loadTrackThumbnail(imageView: ImageView, artworkUrl: String, trackId: String) {
@@ -690,7 +691,7 @@ class MainActivity : AppCompatActivity() {
                 scaleType = ImageView.ScaleType.CENTER_CROP
                 setBackgroundColor(0xFF292929.toInt())
                 setImageResource(android.R.drawable.ic_media_play)
-                contentDescription = "Обложка: " + track.name
+                contentDescription = "Обкладинка: " + track.name
             }
             if (index < 40 && track.artwork.isNotBlank()) {
                 loadTrackThumbnail(thumbnail, track.artwork, track.id)
@@ -715,16 +716,16 @@ class MainActivity : AppCompatActivity() {
                 orientation = LinearLayout.HORIZONTAL
             }
             val play = Button(this).apply {
-                text = "▶ Слушать"
+                text = "▶ Слухати"
                 isAllCaps = false
                 setOnClickListener {
                     val p = controller
                     if (p == null) {
-                        status.text = "Плеер подключается, попробуй ещё раз"
+                        status.text = "Програвач підключається, спробуй ще раз"
                         return@setOnClickListener
                     }
                     try {
-                        status.text = "Подключаю аудио…"
+                        status.text = "Підключаю аудіо…"
                         addToHistory(track)
                         playbackQueue = tracks.toList()
                         val queue = playbackQueue.map { item ->
@@ -737,28 +738,28 @@ class MainActivity : AppCompatActivity() {
                         p.setMediaItems(queue, startIndex, 0L)
                         p.prepare()
                         p.play()
-                        status.text = "Загружаю: " + track.name + " — " + track.artist
-                        nowPlaying.text = "СЕЙЧАС ИГРАЕТ"
+                        status.text = "Завантажую: " + track.name + " — " + track.artist
+                        nowPlaying.text = "ЗАРАЗ ГРАЄ"
                         playerTrackTitle.text = track.name
                         playerArtist.text = track.artist
                         if (track.artwork.isNotBlank()) loadCover(track.artwork)
                         playPauseButton.text = "⏸"
                     } catch (e: Exception) {
-                        status.text = "Не удалось запустить трек: " + (e.localizedMessage ?: "ошибка плеера")
-                        Toast.makeText(this@MainActivity, "Ошибка запуска воспроизведения", Toast.LENGTH_LONG).show()
+                        status.text = "Не вдалося запустити трек: " + (e.localizedMessage ?: "ошибка плеера")
+                        Toast.makeText(this@MainActivity, "Помилка запуску відтворення", Toast.LENGTH_LONG).show()
                     }
                 }
             }
             val favorite = Button(this).apply {
                 isAllCaps = false
                 fun refreshLabel() {
-                    text = if (favorites.containsKey(track.id)) "★ В избранном" else "☆ В избранное"
+                    text = if (favorites.containsKey(track.id)) "★ В обраному" else "☆ До обраного"
                 }
                 refreshLabel()
                 setOnClickListener {
                     if (favorites.containsKey(track.id)) favorites.remove(track.id) else favorites[track.id] = track
                     saveFavorites()
-                    favoritesButton.text = "★ ИЗБРАННОЕ (" + favorites.size + ")"
+                    favoritesButton.text = "★ ОБРАНЕ (" + favorites.size + ")"
                     refreshLabel()
                     if (showingFavorites) renderFavorites()
                 }
@@ -782,18 +783,18 @@ class MainActivity : AppCompatActivity() {
             this.action = action
             putExtra("band", band); putExtra("level", level); putExtra("preset", preset)
         }
-        try { startService(intent) } catch (e: Exception) { status.text = "Ошибка эквалайзера" }
+        try { startService(intent) } catch (e: Exception) { status.text = "Помилка еквалайзера" }
     }
 
     private fun showEqualizerDialog() {
         val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 12, 24, 8) }
         val presets = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        listOf("Рок", "Метал", "Басы", "Ровно").forEachIndexed { index, name ->
+        listOf("Рок", "Метал", "Баси", "Рівно").forEachIndexed { index, name ->
             val b = Button(this).apply { text = name; isAllCaps = false; setOnClickListener { sendEqualizerCommand(MusicService.ACTION_EQ_PRESET, preset = index) } }
             presets.addView(b, LinearLayout.LayoutParams(0, -2, 1f))
         }
         layout.addView(presets)
-        val names = listOf("Низкие", "Нижняя середина", "Середина", "Верхняя середина", "Высокие")
+        val names = listOf("Низькі частоти", "Нижня середина", "Середні частоти", "Верхня середина", "Високі частоти")
         names.forEachIndexed { index, name ->
             val label = TextView(this).apply { text = name + ": 0 dB" }
             val seek = SeekBar(this).apply {
@@ -809,8 +810,8 @@ class MainActivity : AppCompatActivity() {
             }
             layout.addView(label); layout.addView(seek)
         }
-        AlertDialog.Builder(this).setTitle("Эквалайзер").setView(layout).setPositiveButton("Готово", null)
-            .setNeutralButton("Выключить") { _, _ -> sendEqualizerCommand(MusicService.ACTION_EQ_DISABLE) }.show()
+        AlertDialog.Builder(this).setTitle("Еквалайзер").setView(layout).setPositiveButton("Готово", null)
+            .setNeutralButton("Вимкнути") { _, _ -> sendEqualizerCommand(MusicService.ACTION_EQ_DISABLE) }.show()
     }
     private fun addToHistory(track: Track) {
         history.remove(track.id)
