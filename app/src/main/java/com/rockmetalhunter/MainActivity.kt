@@ -80,7 +80,7 @@ class MainActivity : AppCompatActivity() {
         loadHistory()
         loadLocalLibrary()
         val mainPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(6), dp(14), dp(6)); setBackgroundColor(0xFF080D18.toInt()) }
-        val title = TextView(this).apply { text = "ROCK  METAL HUNTER  •  AURORA"; textSize = 18f; typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD); setTextColor(0xFF83E9F2.toInt()); gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(4)) }
+        val title = TextView(this).apply { text = "ROCK  METAL HUNTER"; textSize = 18f; typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD); setTextColor(0xFF83E9F2.toInt()); gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(4)) }
         mainPage.addView(title)
         status = TextView(this).apply { text = "Обери жанр і шукай музику"; setTextColor(0xFF9CB6C8.toInt()); textSize = 11f; maxLines = 1; setPadding(0, 0, 0, dp(2)) }
         mainPage.addView(status)
