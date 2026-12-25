@@ -54,13 +54,16 @@ class MainActivity : AppCompatActivity() {
     private var controller: MediaController? = null
     private var selectedGenre = "Heavy Metal"
     private var showingFavorites = false
+    private var showingHistory = false
     private var currentTracks = emptyList<Track>()
     private var playbackQueue = emptyList<Track>()
     private val favorites = LinkedHashMap<String, Track>()
+    private val history = LinkedHashMap<String, Track>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         loadFavorites()
+        loadHistory()
         val mainPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 20, 24, 12); setBackgroundColor(0xFF101010.toInt()) }
         val title = TextView(this).apply { text = "ROCK\nMETAL HUNTER"; textSize = 27f; setTextColor(0xFFFF5722.toInt()); gravity = Gravity.CENTER; setPadding(0, 8, 0, 16) }
         mainPage.addView(title)
@@ -69,7 +72,7 @@ class MainActivity : AppCompatActivity() {
         val genreScroll = HorizontalScrollView(this)
         val genreRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         genres.forEach { genre ->
-            val b = Button(this).apply { text = genre; isAllCaps = false; setOnClickListener { selectedGenre = genre; showingFavorites = false; search(genre) } }
+            val b = Button(this).apply { text = genre; isAllCaps = false; setOnClickListener { selectedGenre = genre; showingFavorites = false; showingHistory = false; search(genre) } }
             genreRow.addView(b)
         }
         genreScroll.addView(genreRow); mainPage.addView(genreScroll)
@@ -87,14 +90,16 @@ class MainActivity : AppCompatActivity() {
             text = "ИСКАТЬ"; isAllCaps = false
             setOnClickListener {
                 showingFavorites = false
+                showingHistory = false
                 val query = searchInput.text.toString().trim().ifBlank { selectedGenre }
                 search(query)
             }
         }
-        favoritesButton = Button(this).apply { text = "★ ИЗБРАННОЕ (" + favorites.size + ")"; isAllCaps = false; setOnClickListener { showingFavorites = true; renderFavorites(); horizontalPages.post { horizontalPages.smoothScrollTo(horizontalPages.width, 0) } } }
+        favoritesButton = Button(this).apply { text = "★ ИЗБРАННОЕ (" + favorites.size + ")"; isAllCaps = false; setOnClickListener { showingFavorites = true; showingHistory = false; renderFavorites(); horizontalPages.post { horizontalPages.smoothScrollTo(horizontalPages.width, 0) } } }
         actions.addView(searchButton, LinearLayout.LayoutParams(0, -2, 1f))
         actions.addView(favoritesButton, LinearLayout.LayoutParams(0, -2, 1f))
         mainPage.addView(actions)
+        mainPage.addView(Button(this).apply { text = "◷ ИСТОРИЯ ПРОСЛУШИВАНИЯ"; isAllCaps = false; setOnClickListener { showingFavorites = false; showingHistory = true; renderHistory(); horizontalPages.post { horizontalPages.smoothScrollTo(horizontalPages.width, 0) } } })
         mainPage.addView(Button(this).apply { text = "ЭКВАЛАЙЗЕР"; isAllCaps = false; setOnClickListener { showEqualizerDialog() } })
         nowPlaying = TextView(this).apply {
             text = "Сейчас играет: ничего не выбрано"
@@ -574,6 +579,13 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun renderHistory() {
+        val tracks = history.values.toList().asReversed()
+        status.text = "История: " + tracks.size + " последних треков"
+        renderTracks(tracks)
+        if (tracks.isEmpty()) status.text = "История пока пуста. Запусти любой трек — он появится здесь."
+    }
+
     private fun renderFavorites() {
         val tracks = favorites.values.toList()
         status.text = "Избранное: " + tracks.size + " треков"
@@ -657,6 +669,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     try {
                         status.text = "Подключаю аудио…"
+                        addToHistory(track)
                         playbackQueue = tracks.toList()
                         val queue = playbackQueue.map { item ->
                             MediaItem.Builder()
@@ -743,6 +756,32 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this).setTitle("Эквалайзер").setView(layout).setPositiveButton("Готово", null)
             .setNeutralButton("Выключить") { _, _ -> sendEqualizerCommand(MusicService.ACTION_EQ_DISABLE) }.show()
     }
+    private fun addToHistory(track: Track) {
+        history.remove(track.id)
+        history[track.id] = track
+        while (history.size > 50) history.remove(history.keys.first())
+        saveHistory()
+    }
+
+    private fun loadHistory() {
+        try {
+            val array = JSONArray(getSharedPreferences("rockmetal", MODE_PRIVATE).getString("history", "[]"))
+            for (i in 0 until array.length()) {
+                val item = array.getJSONObject(i)
+                val track = Track(item.getString("id"), item.getString("name"), item.getString("artist"), item.getString("preview"), item.optString("artwork", ""))
+                history[track.id] = track
+            }
+        } catch (_: Exception) { history.clear() }
+    }
+
+    private fun saveHistory() {
+        val array = JSONArray()
+        history.values.forEach { track ->
+            array.put(JSONObject().put("id", track.id).put("name", track.name).put("artist", track.artist).put("preview", track.preview).put("artwork", track.artwork))
+        }
+        getSharedPreferences("rockmetal", MODE_PRIVATE).edit().putString("history", array.toString()).apply()
+    }
+
     private fun loadFavorites() {
         try {
             val array = JSONArray(getSharedPreferences("rockmetal", MODE_PRIVATE).getString("favorites", "[]"))
