@@ -54,6 +54,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var timeLabel: TextView
     private val progressHandler = Handler(Looper.getMainLooper())
     private var userSeeking = false
+    private var coverRequestId = 0L
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
     private var selectedGenre = "Heavy Metal"
@@ -418,17 +419,31 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadCover(imageUrl: String) {
-        executor.execute {
+        if (!::coverImage.isInitialized) return
+        val requestId = ++coverRequestId
+        if (imageUrl.isBlank()) {
+            coverImage.setImageResource(android.R.drawable.ic_media_play)
+            return
+        }
+        coverImage.setImageResource(android.R.drawable.ic_media_play)
+        thumbnailExecutor.execute {
+            var connection: HttpURLConnection? = null
             try {
-                val connection = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
+                connection = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 10000
                     readTimeout = 10000
+                    instanceFollowRedirects = true
                 }
                 val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) }
-                connection.disconnect()
-                if (bitmap != null) runOnUiThread { coverImage.setImageBitmap(bitmap) }
+                runOnUiThread {
+                    if (requestId == coverRequestId && bitmap != null) coverImage.setImageBitmap(bitmap)
+                }
             } catch (_: Exception) {
-                runOnUiThread { coverImage.setImageResource(android.R.drawable.ic_media_play) }
+                runOnUiThread {
+                    if (requestId == coverRequestId) coverImage.setImageResource(android.R.drawable.ic_media_play)
+                }
+            } finally {
+                connection?.disconnect()
             }
         }
     }
