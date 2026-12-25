@@ -20,6 +20,7 @@ class MusicService : MediaSessionService() {
         const val ACTION_EQ_PRESET = "com.rockmetalhunter.EQ_PRESET"
         const val ACTION_EQ_BAND = "com.rockmetalhunter.EQ_BAND"
         const val ACTION_EQ_DISABLE = "com.rockmetalhunter.EQ_DISABLE"
+        const val ACTION_EQ_CUSTOM = "com.rockmetalhunter.EQ_CUSTOM"
         const val ACTION_SLEEP_TIMER = "com.rockmetalhunter.SLEEP_TIMER"
         const val ACTION_SLEEP_CANCEL = "com.rockmetalhunter.SLEEP_CANCEL"
     }
@@ -48,6 +49,8 @@ class MusicService : MediaSessionService() {
                         0 -> intArrayOf(500, 300, 0, 300, 500)
                         1 -> intArrayOf(700, 400, -100, 400, 700)
                         2 -> intArrayOf(1000, 500, 0, 0, -200)
+                        3 -> intArrayOf(-200, 0, 400, 500, 200)
+                        4 -> intArrayOf(-200, 0, 200, 500, 700)
                         else -> intArrayOf(0, 0, 0, 0, 0)
                     }
                     if (eq != null) {
@@ -63,6 +66,14 @@ class MusicService : MediaSessionService() {
                     val level = intent.getIntExtra("level", 0)
                     if (eq != null && band >= 0 && band < eq.numberOfBands) {
                         setBandLevelSafely(eq, band, level)
+                        eq.enabled = true
+                    }
+                }
+                ACTION_EQ_CUSTOM -> {
+                    val eq = getOrCreateEqualizer()
+                    val levels = intent.getIntArrayExtra("levels")
+                    if (eq != null && levels != null) {
+                        for (i in 0 until minOf(eq.numberOfBands.toInt(), levels.size)) setBandLevelSafely(eq, i, levels[i])
                         eq.enabled = true
                     }
                 }
