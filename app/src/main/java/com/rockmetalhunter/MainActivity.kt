@@ -109,10 +109,23 @@ class MainActivity : AppCompatActivity() {
         val playerPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            setPadding(dp(18), dp(20), dp(18), dp(18))
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF29202A.toInt(), 0xFF171719.toInt(), 0xFF101010.toInt())).apply { cornerRadius = dp(24).toFloat(); setStroke(dp(1), 0xFF6B382B.toInt()) }
-            elevation = dp(8).toFloat()
+            setPadding(dp(18), dp(18), dp(18), dp(20))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF24212A.toInt(), 0xFF17171D.toInt(), 0xFF0D0D10.toInt())).apply {
+                cornerRadius = dp(30).toFloat()
+                setStroke(dp(1), 0xFF55404A.toInt())
+            }
+            elevation = dp(10).toFloat()
         }
+        val playerEyebrow = TextView(this).apply {
+            text = "●  NOW PLAYING  /  ROCK & METAL"
+            textSize = 10f
+            letterSpacing = 0.18f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            gravity = Gravity.CENTER
+            setTextColor(0xFFFF8057.toInt())
+            setPadding(0, 0, 0, dp(16))
+        }
+        playerPanel.addView(playerEyebrow)
         coverImage = ImageView(this).apply {
             background = roundedBackground(0xFF292929.toInt(), 0xFF75402F.toInt()).apply { cornerRadius = dp(20).toFloat() }
             clipToOutline = true
@@ -120,30 +133,35 @@ class MainActivity : AppCompatActivity() {
             elevation = dp(5).toFloat()
             contentDescription = "Обложка альбома"
         }
-        playerPanel.addView(coverImage, LinearLayout.LayoutParams(-1, dp(270)).apply { leftMargin = dp(4); rightMargin = dp(4); bottomMargin = dp(8) })
+        playerPanel.addView(coverImage, LinearLayout.LayoutParams(-1, dp(286)).apply {
+            leftMargin = dp(2); rightMargin = dp(2); bottomMargin = dp(10)
+        })
         playerTrackTitle = TextView(this).apply {
             text = "Выбери трек"
-            textSize = 21f
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            textSize = 23f
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
             gravity = Gravity.CENTER
             maxLines = 2
-            setTextColor(0xFFFF8057.toInt())
-            setPadding(dp(4), dp(14), dp(4), dp(3))
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            setTextColor(0xFFF7F3F2.toInt())
+            setPadding(dp(4), dp(14), dp(4), dp(4))
         }
         playerArtist = TextView(this).apply {
             text = "RockMetal Hunter"
-            textSize = 15f
+            textSize = 14f
             gravity = Gravity.CENTER
             maxLines = 1
-            setTextColor(0xFFBDB8B8.toInt())
-            setPadding(0, 0, 0, dp(8))
+            setTextColor(0xFFB7ADB4.toInt())
+            setPadding(0, 0, 0, dp(12))
         }
         playerPanel.addView(playerTrackTitle)
         playerPanel.addView(playerArtist)
         timeLabel = TextView(this).apply {
-            text = "0:00                                      0:00"
-            textSize = 12f
-            setTextColor(0xFFBDBDBD.toInt())
+            text = "0:00                                                        0:00"
+            textSize = 11f
+            typeface = android.graphics.Typeface.MONOSPACE
+            setTextColor(0xFFB9B2BA.toInt())
+            setPadding(dp(3), dp(4), dp(3), 0)
         }
         playerPanel.addView(timeLabel)
         progressBar = SeekBar(this).apply {
@@ -162,15 +180,19 @@ class MainActivity : AppCompatActivity() {
         progressBar.progressTintList = android.content.res.ColorStateList.valueOf(0xFFFF7043.toInt())
         progressBar.thumbTintList = android.content.res.ColorStateList.valueOf(0xFFFFAB91.toInt())
         playerPanel.addView(progressBar)
-        val playerControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(4)) }
+        val playerControls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(12), 0, dp(4))
+        }
         val previousButton = Button(this).apply {
             text = "⏮"; textSize = 21f; isAllCaps = false
-            background = circleButtonBackground(0xFF343039.toInt()); setTextColor(0xFFFFFFFF.toInt()); minWidth = 0; minHeight = 0; setPadding(0, 0, 0, 0)
+            background = circleButtonBackground(0xFF302B35.toInt()); setTextColor(0xFFE9E1E7.toInt()); minWidth = 0; minHeight = 0; setPadding(0, 0, 0, 0); stateListAnimator = null
             setOnClickListener { controller?.let { if (it.hasPreviousMediaItem()) it.seekToPreviousMediaItem() } }
         }
         playPauseButton = Button(this).apply {
             text = "▶"; textSize = 27f; isAllCaps = false
-            background = circleButtonBackground(0xFFFF7043.toInt()); setTextColor(0xFFFFFFFF.toInt()); minWidth = 0; minHeight = 0; setPadding(0, 0, 0, 0); elevation = dp(5).toFloat()
+            background = circleButtonBackground(0xFFFF653D.toInt()); setTextColor(0xFFFFFFFF.toInt()); minWidth = 0; minHeight = 0; setPadding(0, 0, 0, 0); stateListAnimator = null; elevation = dp(8).toFloat()
             setOnClickListener {
                 controller?.let { p ->
                     if (p.isPlaying) p.pause() else if (p.mediaItemCount > 0) p.play()
@@ -182,14 +204,19 @@ class MainActivity : AppCompatActivity() {
             background = circleButtonBackground(0xFF343039.toInt()); setTextColor(0xFFFFFFFF.toInt()); minWidth = 0; minHeight = 0; setPadding(0, 0, 0, 0)
             setOnClickListener { controller?.let { if (it.hasNextMediaItem()) it.seekToNextMediaItem() } }
         }
-        playerControls.addView(previousButton, LinearLayout.LayoutParams(0, -2, 1f))
-        playerControls.addView(playPauseButton, LinearLayout.LayoutParams(0, -2, 1f))
-        playerControls.addView(nextButton, LinearLayout.LayoutParams(0, -2, 1f))
+        playerControls.addView(previousButton, LinearLayout.LayoutParams(dp(54), dp(54)).apply { rightMargin = dp(26) })
+        playerControls.addView(playPauseButton, LinearLayout.LayoutParams(dp(76), dp(76)))
+        playerControls.addView(nextButton, LinearLayout.LayoutParams(dp(54), dp(54)).apply { leftMargin = dp(26) })
         playerPanel.addView(playerControls)
         mainPage.addView(playerPanel)
         shuffleButton = Button(this).apply {
             isAllCaps = false
-            text = "🔀 ПЕРЕМЕШИВАНИЕ: ВЫКЛ"
+            text = "⤨  ПЕРЕМЕШИВАНИЕ  ВЫКЛ"
+            textSize = 11f
+            setTextColor(0xFFE8DDE3.toInt())
+            background = roundedBackground(0xFF29242D.toInt(), 0xFF51404B.toInt())
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+            stateListAnimator = null
             setOnClickListener {
                 controller?.let { p ->
                     p.shuffleModeEnabled = !p.shuffleModeEnabled
@@ -197,10 +224,14 @@ class MainActivity : AppCompatActivity() {
                 } ?: run { status.text = "Плеер ещё подключается" }
             }
         }
-        mainPage.addView(shuffleButton)
         repeatButton = Button(this).apply {
             isAllCaps = false
-            text = "🔁 ПОВТОР: ВЫКЛ"
+            text = "↻  ПОВТОР  ВЫКЛ"
+            textSize = 11f
+            setTextColor(0xFFE8DDE3.toInt())
+            background = roundedBackground(0xFF29242D.toInt(), 0xFF51404B.toInt())
+            setPadding(dp(8), dp(5), dp(8), dp(5))
+            stateListAnimator = null
             setOnClickListener {
                 controller?.let { p ->
                     p.repeatMode = when (p.repeatMode) {
@@ -212,9 +243,17 @@ class MainActivity : AppCompatActivity() {
                 } ?: run { status.text = "Плеер ещё подключается" }
             }
         }
-        mainPage.addView(repeatButton)
+        val playbackModes = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(10), 0, dp(2))
+        }
+        playbackModes.addView(shuffleButton, LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(5) })
+        playbackModes.addView(repeatButton, LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(5) })
+        playerPanel.addView(playbackModes)
+        mainPage.addView(playerPanel)
         mainPage.addView(Button(this).apply {
-            text = "☷ ОЧЕРЕДЬ ВОСПРОИЗВЕДЕНИЯ"; isAllCaps = false
+            text = "☷  ОЧЕРЕДЬ ВОСПРОИЗВЕДЕНИЯ"; isAllCaps = false
             setOnClickListener { showPlaybackQueue() }
         })
         mainPage.addView(Button(this).apply {
