@@ -1563,6 +1563,77 @@ class MainActivity : AppCompatActivity() {
         getSharedPreferences("rockmetal", MODE_PRIVATE).edit().putString("favorites", array.toString()).apply()
     }
 
+
+    private fun showSkinPicker() {
+        val names = skins.map { it.name }.toTypedArray()
+        AlertDialog.Builder(this)
+            .setTitle("Оформлення плеєра")
+            .setSingleChoiceItems(names, selectedSkin) { dialog, which ->
+                selectedSkin = which
+                getSharedPreferences("rockmetal", MODE_PRIVATE).edit().putInt("player_skin", which).apply()
+                applySkin()
+                dialog.dismiss()
+                Toast.makeText(this, "Скін: ${skins[which].name}", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("ЗАКРИТИ", null)
+            .show()
+    }
+
+    private fun applySkin() {
+        if (!::mainPage.isInitialized || !::resultsPage.isInitialized || !::playerPanel.isInitialized) return
+        val skin = skins[selectedSkin]
+        mainPage.setBackgroundColor(skin.background)
+        resultsPage.setBackgroundColor(skin.background)
+        playerPanel.background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+            intArrayOf(skin.panelTop, skin.panelBottom, skin.background)).apply {
+            cornerRadius = dp(30).toFloat()
+            setStroke(dp(1), skin.border)
+        }
+        appTitle.setTextColor(skin.accent)
+        status.setTextColor(skin.muted)
+        nowPlaying.setTextColor(skin.accent)
+        playerTrackTitle.setTextColor(skin.text)
+        playerArtist.setTextColor(skin.muted)
+        audioInfoTicker.setTextColor(skin.accent)
+        timeLabel.setTextColor(skin.muted)
+        endTimeLabel.setTextColor(skin.muted)
+        progressBar.progressTintList = android.content.res.ColorStateList.valueOf(skin.accent)
+        progressBar.thumbTintList = android.content.res.ColorStateList.valueOf(skin.secondary)
+        auroraVisualizer.setThemeColors(skin.accent, skin.secondary)
+        styleSkinTree(mainPage, skin)
+        styleSkinTree(resultsPage, skin)
+        playPauseButton.background = circleButtonBackground(skin.accent)
+        playPauseButton.setTextColor(skin.background)
+    }
+
+    private fun styleSkinTree(view: View, skin: PlayerSkin) {
+        when (view) {
+            is Button -> {
+                val label = view.text?.toString().orEmpty()
+                if (view === playPauseButton) {
+                    view.background = circleButtonBackground(skin.accent)
+                    view.setTextColor(skin.background)
+                } else {
+                    view.background = roundedBackground(skin.button, skin.border)
+                    view.setTextColor(if (label == "☰") skin.accent else skin.text)
+                }
+            }
+            is EditText -> {
+                view.setTextColor(skin.text)
+                view.setHintTextColor(skin.muted)
+                view.background = roundedBackground(skin.button, skin.border)
+            }
+            is TextView -> {
+                if (view === appTitle || view === nowPlaying || view === audioInfoTicker ||
+                    view.text?.toString()?.contains("ЗАРАЗ ГРАЄ") == true ||
+                    view.text?.toString()?.contains("ЗНАЙДЕНІ ТРЕКИ") == true) view.setTextColor(skin.accent)
+                else if (view === playerTrackTitle) view.setTextColor(skin.text)
+                else view.setTextColor(skin.muted)
+            }
+        }
+        if (view is ViewGroup) for (i in 0 until view.childCount) styleSkinTree(view.getChildAt(i), skin)
+    }
+
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 731 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
