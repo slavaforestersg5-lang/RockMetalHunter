@@ -34,7 +34,28 @@ import java.util.concurrent.Executors
 
 private data class Track(val id: String, val name: String, val artist: String, val preview: String, val artwork: String, val album: String = "")
 
+
+private data class PlayerSkin(
+    val name: String, val background: Int, val panelTop: Int, val panelBottom: Int,
+    val accent: Int, val secondary: Int, val button: Int, val border: Int,
+    val text: Int, val muted: Int
+)
+
 class MainActivity : AppCompatActivity() {
+    private val skins = listOf(
+        PlayerSkin("Metal Inferno", 0xFF120907.toInt(), 0xFF54200F.toInt(), 0xFF160A08.toInt(), 0xFFFF6333.toInt(), 0xFFFFB04A.toInt(), 0xFF32150F.toInt(), 0xFFB94A27.toInt(), 0xFFFFF1E8.toInt(), 0xFFD2A99A.toInt()),
+        PlayerSkin("Cyber Neon", 0xFF070B18.toInt(), 0xFF172C52.toInt(), 0xFF080D20.toInt(), 0xFF39E7FF.toInt(), 0xFFB45CFF.toInt(), 0xFF14233D.toInt(), 0xFF397CBA.toInt(), 0xFFF1F7FF.toInt(), 0xFFA4B8D5.toInt()),
+        PlayerSkin("Black Steel", 0xFF090B0E.toInt(), 0xFF252B32.toInt(), 0xFF0B0D10.toInt(), 0xFFC5D0DA.toInt(), 0xFF7F929F.toInt(), 0xFF20262C.toInt(), 0xFF687782.toInt(), 0xFFF0F3F5.toInt(), 0xFFAAB3BA.toInt()),
+        PlayerSkin("Dark Gothic", 0xFF100A16.toInt(), 0xFF35203F.toInt(), 0xFF100A18.toInt(), 0xFFD5A5FF.toInt(), 0xFF9D79C5.toInt(), 0xFF281B32.toInt(), 0xFF76558C.toInt(), 0xFFF7EEFF.toInt(), 0xFFC0ADC9.toInt()),
+        PlayerSkin("Aurora", 0xFF080D18.toInt(), 0xFF1B3044.toInt(), 0xFF090F1B.toInt(), 0xFF83E9F2.toInt(), 0xFF9C8CFF.toInt(), 0xFF142638.toInt(), 0xFF4A91A5.toInt(), 0xFFF7F3F2.toInt(), 0xFF9CB9CA.toInt())
+    )
+    private var selectedSkin = 4
+    private lateinit var mainPage: LinearLayout
+    private lateinit var resultsPage: LinearLayout
+    private lateinit var playerPanel: LinearLayout
+    private lateinit var appTitle: TextView
+    private lateinit var skinButton: Button
+
     private var uiScale = 1f
     private val genres = listOf("Hard Rock", "Heavy Metal", "Death Metal", "Black Metal", "Power Metal", "Nu Metal", "Metalcore", "Alternative Rock")
     private val genreLabels = mapOf("Hard Rock" to "Хард-рок", "Heavy Metal" to "Хеві-метал", "Death Metal" to "Дез-метал", "Black Metal" to "Блек-метал", "Power Metal" to "Павер-метал", "Nu Metal" to "Ню-метал", "Metalcore" to "Металкор", "Alternative Rock" to "Альтернативний рок")
@@ -81,7 +102,7 @@ class MainActivity : AppCompatActivity() {
         loadFavorites()
         loadHistory()
         loadLocalLibrary()
-        val mainPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(6), dp(14), dp(6)); setBackgroundColor(0xFF080D18.toInt()) }
+        mainPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(6), dp(14), dp(6)); setBackgroundColor(0xFF080D18.toInt()) }
         val title = TextView(this).apply { text = "ROCK  METAL HUNTER"; textSize = 18f; typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD); setTextColor(0xFF83E9F2.toInt()); gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(4)) }
         mainPage.addView(title)
         status = TextView(this).apply { text = "Обери жанр і шукай музику"; setTextColor(0xFF9CB6C8.toInt()); textSize = 11f; maxLines = 1; setPadding(0, 0, 0, dp(2)) }
@@ -129,7 +150,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(0xFF8DECF0.toInt()); textSize = 11f; maxLines = 1; setPadding(dp(3), dp(4), dp(3), dp(2))
         }
         mainPage.addView(nowPlaying)
-        val playerPanel = LinearLayout(this).apply {
+        playerPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(0, dp(8), 0, dp(8))
@@ -314,7 +335,7 @@ class MainActivity : AppCompatActivity() {
         playerActions.addView(Button(this).apply { text = "☷ ЧЕРГА"; textSize = 10f; isAllCaps = false; minHeight = dp(32); setPadding(0, 0, 0, 0); setOnClickListener { showPlaybackQueue() } }, LinearLayout.LayoutParams(0, dp(34), 1f).apply { rightMargin = dp(4) })
         playerActions.addView(Button(this).apply { text = "⛶ НА ВЕСЬ ЕКРАН"; textSize = 10f; isAllCaps = false; minHeight = dp(32); setPadding(0, 0, 0, 0); setOnClickListener { showFullPlayerDialog() } }, LinearLayout.LayoutParams(0, dp(34), 1f).apply { leftMargin = dp(4) })
         mainPage.addView(playerActions)
-        val resultsPage = LinearLayout(this).apply {
+        resultsPage = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(18, 20, 18, 16)
             setBackgroundColor(0xFF080D18.toInt())
