@@ -86,7 +86,8 @@ class MusicService : MediaSessionService() {
     override fun onDestroy() {
         equalizer?.release()
         equalizer = null
-        mediaSession?.run { player.release(); release() }
+        player.release()
+        mediaSession?.release()
         mediaSession = null
         super.onDestroy()
     }
