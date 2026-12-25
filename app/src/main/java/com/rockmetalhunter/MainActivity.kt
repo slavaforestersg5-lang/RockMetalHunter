@@ -54,6 +54,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var progressBar: SeekBar
     private lateinit var timeLabel: TextView
     private lateinit var endTimeLabel: TextView
+    private lateinit var auroraVisualizer: AuroraVisualizerView
     private val progressHandler = Handler(Looper.getMainLooper())
     private var userSeeking = false
     private var coverRequestId = 0L
@@ -78,10 +79,10 @@ class MainActivity : AppCompatActivity() {
         loadFavorites()
         loadHistory()
         loadLocalLibrary()
-        val mainPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(6), dp(14), dp(6)); setBackgroundColor(0xFF101010.toInt()) }
-        val title = TextView(this).apply { text = "ROCK  METAL HUNTER"; textSize = 21f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(0xFFFF5722.toInt()); gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(4)) }
+        val mainPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(6), dp(14), dp(6)); setBackgroundColor(0xFF080D18.toInt()) }
+        val title = TextView(this).apply { text = "ROCK  METAL HUNTER  •  AURORA"; textSize = 18f; typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD); setTextColor(0xFF83E9F2.toInt()); gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(4)) }
         mainPage.addView(title)
-        status = TextView(this).apply { text = "Обери жанр і шукай музику"; setTextColor(0xFFE0E0E0.toInt()); textSize = 11f; maxLines = 1; setPadding(0, 0, 0, dp(2)) }
+        status = TextView(this).apply { text = "Обери жанр і шукай музику"; setTextColor(0xFF9CB6C8.toInt()); textSize = 11f; maxLines = 1; setPadding(0, 0, 0, dp(2)) }
         mainPage.addView(status)
         val genreScroll = HorizontalScrollView(this)
         val genreRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -98,6 +99,7 @@ class MainActivity : AppCompatActivity() {
             inputType = android.text.InputType.TYPE_CLASS_TEXT
             setPadding(dp(10), 0, dp(10), 0)
             minHeight = dp(40)
+            background = roundedBackground(0xFF111D2B.toInt(), 0xFF31566D.toInt())
         }
         mainPage.addView(searchInput)
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
@@ -122,16 +124,16 @@ class MainActivity : AppCompatActivity() {
         mainPage.addView(utilityActions)
         nowPlaying = TextView(this).apply {
             text = "Зараз грає: нічого не вибрано"
-            setTextColor(0xFFFFB74D.toInt()); textSize = 11f; maxLines = 1; setPadding(dp(3), dp(4), dp(3), dp(2))
+            setTextColor(0xFF8DECF0.toInt()); textSize = 11f; maxLines = 1; setPadding(dp(3), dp(4), dp(3), dp(2))
         }
         mainPage.addView(nowPlaying)
         val playerPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(0, dp(8), 0, dp(8))
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF24212A.toInt(), 0xFF17171D.toInt(), 0xFF0D0D10.toInt())).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF1B3044.toInt(), 0xFF101C2D.toInt(), 0xFF090F1B.toInt())).apply {
                 cornerRadius = dp(30).toFloat()
-                setStroke(dp(1), 0xFF55404A.toInt())
+                setStroke(dp(1), 0xFF4A91A5.toInt())
             }
             elevation = dp(10).toFloat()
         }
@@ -141,12 +143,12 @@ class MainActivity : AppCompatActivity() {
             letterSpacing = 0.18f
             typeface = android.graphics.Typeface.DEFAULT_BOLD
             gravity = Gravity.CENTER
-            setTextColor(0xFFFF8057.toInt())
+            setTextColor(0xFF83E9F2.toInt())
             setPadding(0, 0, 0, dp(5))
         }
         playerPanel.addView(playerEyebrow)
         coverImage = ImageView(this).apply {
-            background = roundedBackground(0xFF292929.toInt(), 0xFF75402F.toInt()).apply { cornerRadius = dp(20).toFloat() }
+            background = roundedBackground(0xFF132638.toInt(), 0xFF4B9AAE.toInt()).apply { cornerRadius = dp(20).toFloat() }
             clipToOutline = true
             scaleType = ImageView.ScaleType.FIT_CENTER
             elevation = dp(5).toFloat()
@@ -171,17 +173,21 @@ class MainActivity : AppCompatActivity() {
             textSize = 11f
             gravity = Gravity.CENTER
             maxLines = 1
-            setTextColor(0xFFB7ADB4.toInt())
+            setTextColor(0xFF9CB9CA.toInt())
             setPadding(0, 0, 0, dp(3))
         }
         playerPanel.addView(playerTrackTitle)
         playerPanel.addView(playerArtist)
+        auroraVisualizer = AuroraVisualizerView(this).apply { setPlaying(false) }
+        playerPanel.addView(auroraVisualizer, LinearLayout.LayoutParams(-1, dp(54)).apply {
+            leftMargin = dp(18); rightMargin = dp(18); topMargin = dp(2); bottomMargin = dp(2)
+        })
         audioInfoTicker = TextView(this).apply {
             text = "Виконавець • композиція • формат / бітрейт"
             textSize = 13f
             typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
             letterSpacing = 0.025f
-            setTextColor(0xFFFFB08E.toInt())
+            setTextColor(0xFF8DECF0.toInt())
             gravity = Gravity.CENTER_VERTICAL
             isSingleLine = true
             ellipsize = android.text.TextUtils.TruncateAt.MARQUEE
@@ -194,7 +200,7 @@ class MainActivity : AppCompatActivity() {
             text = "0:00"
             textSize = 9f
             typeface = android.graphics.Typeface.MONOSPACE
-            setTextColor(0xFFB9B2BA.toInt())
+            setTextColor(0xFF91A9BB.toInt())
             setPadding(dp(3), 0, dp(3), 0)
         }
         val timeRow = LinearLayout(this).apply {
@@ -206,7 +212,7 @@ class MainActivity : AppCompatActivity() {
                 textSize = 9f
                 typeface = android.graphics.Typeface.MONOSPACE
                 gravity = Gravity.END
-                setTextColor(0xFFB9B2BA.toInt())
+                setTextColor(0xFF91A9BB.toInt())
                 setPadding(dp(3), 0, dp(3), 0)
             }
             addView(endTimeLabel, LinearLayout.LayoutParams(0, -2, 1f))
@@ -227,8 +233,8 @@ class MainActivity : AppCompatActivity() {
                 override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) { }
             })
         }
-        progressBar.progressTintList = android.content.res.ColorStateList.valueOf(0xFFFF7043.toInt())
-        progressBar.thumbTintList = android.content.res.ColorStateList.valueOf(0xFFFFAB91.toInt())
+        progressBar.progressTintList = android.content.res.ColorStateList.valueOf(0xFF68E3E8.toInt())
+        progressBar.thumbTintList = android.content.res.ColorStateList.valueOf(0xFFC2A6FF.toInt())
         playerPanel.addView(progressBar)
         val playerControls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -237,12 +243,12 @@ class MainActivity : AppCompatActivity() {
         }
         val previousButton = Button(this).apply {
             text = "⏮"; textSize = 21f; isAllCaps = false
-            background = circleButtonBackground(0xFF302B35.toInt()); setTextColor(0xFFE9E1E7.toInt()); minWidth = 0; minHeight = 0; setPadding(0, 0, 0, 0); stateListAnimator = null
+            background = circleButtonBackground(0xFF1A3447.toInt()); setTextColor(0xFFD6F7FA.toInt()); minWidth = 0; minHeight = 0; setPadding(0, 0, 0, 0); stateListAnimator = null
             setOnClickListener { controller?.let { if (it.hasPreviousMediaItem()) it.seekToPreviousMediaItem() } }
         }
         playPauseButton = Button(this).apply {
             text = "▶"; textSize = 27f; isAllCaps = false
-            background = circleButtonBackground(0xFFFF653D.toInt()); setTextColor(0xFFFFFFFF.toInt()); minWidth = 0; minHeight = 0; setPadding(0, 0, 0, 0); stateListAnimator = null; elevation = dp(8).toFloat()
+            background = circleButtonBackground(0xFF4ACDD7.toInt()); setTextColor(0xFF06121D.toInt()); minWidth = 0; minHeight = 0; setPadding(0, 0, 0, 0); stateListAnimator = null; elevation = dp(8).toFloat()
             setOnClickListener {
                 controller?.let { p ->
                     if (p.isPlaying) p.pause() else if (p.mediaItemCount > 0) p.play()
@@ -251,7 +257,7 @@ class MainActivity : AppCompatActivity() {
         }
         val nextButton = Button(this).apply {
             text = "⏭"; textSize = 21f; isAllCaps = false
-            background = circleButtonBackground(0xFF343039.toInt()); setTextColor(0xFFFFFFFF.toInt()); minWidth = 0; minHeight = 0; setPadding(0, 0, 0, 0)
+            background = circleButtonBackground(0xFF1A3447.toInt()); setTextColor(0xFFD6F7FA.toInt()); minWidth = 0; minHeight = 0; setPadding(0, 0, 0, 0)
             setOnClickListener { controller?.let { if (it.hasNextMediaItem()) it.seekToNextMediaItem() } }
         }
         playerControls.addView(previousButton, LinearLayout.LayoutParams(dp(42), dp(42)).apply { rightMargin = dp(18) })
@@ -263,7 +269,7 @@ class MainActivity : AppCompatActivity() {
             text = "⤨  ПЕРЕМІШУВАННЯ  ВИМК."
             textSize = 11f
             setTextColor(0xFFE8DDE3.toInt())
-            background = roundedBackground(0xFF29242D.toInt(), 0xFF51404B.toInt())
+            background = roundedBackground(0xFF142638.toInt(), 0xFF376A80.toInt())
             setPadding(dp(8), dp(5), dp(8), dp(5))
             stateListAnimator = null
             setOnClickListener {
@@ -309,12 +315,12 @@ class MainActivity : AppCompatActivity() {
         val resultsPage = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(18, 20, 18, 16)
-            setBackgroundColor(0xFF101010.toInt())
+            setBackgroundColor(0xFF080D18.toInt())
         }
         val resultsHeading = TextView(this).apply {
             text = "ЗНАЙДЕНІ ТРЕКИ"
             textSize = 21f
-            setTextColor(0xFFFF7043.toInt())
+            setTextColor(0xFF83E9F2.toInt())
             setPadding(4, 8, 4, 14)
         }
         resultsPage.addView(resultsHeading)
@@ -390,6 +396,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         playPauseButton.text = if (isPlaying) "⏸" else "▶"
+                        if (::auroraVisualizer.isInitialized) auroraVisualizer.setPlaying(isPlaying)
                     }
                     override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
                         updateShuffleButton(shuffleModeEnabled)
@@ -550,7 +557,7 @@ class MainActivity : AppCompatActivity() {
         val heading = TextView(this).apply {
             text = "ЗАРАЗ ГРАЄ"
             textSize = 15f
-            setTextColor(0xFFFF7043.toInt())
+            setTextColor(0xFF8DECF0.toInt())
             gravity = Gravity.CENTER_VERTICAL
         }
         header.addView(heading, LinearLayout.LayoutParams(0, dp(48), 1f))
@@ -782,7 +789,7 @@ class MainActivity : AppCompatActivity() {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(10), dp(10), dp(10), dp(10))
-                background = roundedBackground(0xFF1B1B1B.toInt())
+                background = roundedBackground(0xFF132234.toInt(), 0xFF27485D.toInt())
             }
             val thumbnail = ImageView(this).apply {
                 layoutParams = LinearLayout.LayoutParams(dp(68), dp(68)).apply {
@@ -803,7 +810,7 @@ class MainActivity : AppCompatActivity() {
                 text = track.name
                 textSize = 17f
                 maxLines = 2
-                setTextColor(0xFFFF7043.toInt())
+                setTextColor(0xFF83E9F2.toInt())
             }
             val artist = TextView(this).apply {
                 text = track.artist
@@ -1531,6 +1538,7 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         controllerFuture?.let { MediaController.releaseFuture(it) }
         progressHandler.removeCallbacksAndMessages(null)
+        if (::auroraVisualizer.isInitialized) auroraVisualizer.stopAnimation()
         executor.shutdownNow()
         thumbnailExecutor.shutdownNow()
         super.onDestroy()
