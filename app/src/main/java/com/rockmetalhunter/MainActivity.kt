@@ -191,7 +191,7 @@ class MainActivity : AppCompatActivity() {
         }
         playerPanel.addView(audioInfoTicker, LinearLayout.LayoutParams(-1, dp(30)))
         timeLabel = TextView(this).apply {
-            text = "0:00                                                        0:00"
+            text = "0:00"
             textSize = 9f
             typeface = android.graphics.Typeface.MONOSPACE
             setTextColor(0xFFB9B2BA.toInt())
