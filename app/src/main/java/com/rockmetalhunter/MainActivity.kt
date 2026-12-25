@@ -1,6 +1,10 @@
 package com.rockmetalhunter
 
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.graphics.BitmapFactory
+import android.net.Uri
 import android.view.Gravity
 import android.widget.*
 import android.app.AlertDialog
@@ -21,7 +25,7 @@ import java.net.URL
 import java.util.LinkedHashMap
 import java.util.concurrent.Executors
 
-private data class Track(val id: String, val name: String, val artist: String, val preview: String)
+private data class Track(val id: String, val name: String, val artist: String, val preview: String, val artwork: String)
 
 class MainActivity : AppCompatActivity() {
     private val genres = listOf("Hard Rock", "Heavy Metal", "Death Metal", "Black Metal", "Power Metal", "Nu Metal", "Metalcore", "Alternative Rock")
@@ -33,6 +37,11 @@ class MainActivity : AppCompatActivity() {
     private lateinit var playPauseButton: Button
     private lateinit var shuffleButton: Button
     private lateinit var repeatButton: Button
+    private lateinit var coverImage: ImageView
+    private lateinit var progressBar: SeekBar
+    private lateinit var timeLabel: TextView
+    private val progressHandler = Handler(Looper.getMainLooper())
+    private var userSeeking = false
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
     private var selectedGenre = "Heavy Metal"
@@ -68,6 +77,47 @@ class MainActivity : AppCompatActivity() {
             setTextColor(0xFFFFB74D.toInt()); textSize = 14f; setPadding(4, 10, 4, 4)
         }
         root.addView(nowPlaying)
+        val playerPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(14, 14, 14, 14)
+            setBackgroundColor(0xFF1C1C1C.toInt())
+        }
+        coverImage = ImageView(this).apply {
+            setBackgroundColor(0xFF292929.toInt())
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            contentDescription = "Обложка альбома"
+        }
+        playerPanel.addView(coverImage, LinearLayout.LayoutParams(-1, dp(220)))
+        val playerTitle = TextView(this).apply {
+            text = "ROCK METAL HUNTER"
+            textSize = 19f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFFF7043.toInt())
+            setPadding(0, 12, 0, 2)
+        }
+        playerPanel.addView(playerTitle)
+        timeLabel = TextView(this).apply {
+            text = "0:00                                      0:00"
+            textSize = 12f
+            setTextColor(0xFFBDBDBD.toInt())
+        }
+        playerPanel.addView(timeLabel)
+        progressBar = SeekBar(this).apply {
+            max = 1000
+            progress = 0
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onStartTrackingTouch(bar: SeekBar?) { userSeeking = true }
+                override fun onStopTrackingTouch(bar: SeekBar?) {
+                    val p = controller
+                    if (p != null && p.duration > 0) p.seekTo((p.duration * (progress / 1000f)).toLong())
+                    userSeeking = false
+                }
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) { }
+            })
+        }
+        playerPanel.addView(progressBar)
+        root.addView(playerPanel)
         val playerControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         val previousButton = Button(this).apply {
             text = "⏮"; isAllCaps = false
@@ -125,6 +175,19 @@ class MainActivity : AppCompatActivity() {
         results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         scroll.addView(results); root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
+        val progressTask = object : Runnable {
+            override fun run() {
+                val p = controller
+                if (p != null && p.duration > 0) {
+                    val duration = p.duration
+                    val position = p.currentPosition.coerceAtLeast(0L)
+                    if (!userSeeking) progressBar.progress = ((position.toDouble() / duration.toDouble()) * 1000).toInt().coerceIn(0, 1000)
+                    timeLabel.text = formatTime(position) + "                                      " + formatTime(duration)
+                }
+                progressHandler.postDelayed(this, 500)
+            }
+        }
+        progressHandler.post(progressTask)
         val token = SessionToken(this, android.content.ComponentName(this, MusicService::class.java))
         controllerFuture = MediaController.Builder(this, token).buildAsync()
         controllerFuture?.addListener({
@@ -140,7 +203,9 @@ class MainActivity : AppCompatActivity() {
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                         val title = mediaItem?.mediaMetadata?.title?.toString() ?: "неизвестный трек"
                         val artist = mediaItem?.mediaMetadata?.artist?.toString() ?: ""
-                        nowPlaying.text = "Сейчас играет: $title\n$artist"
+                        nowPlaying.text = "СЕЙЧАС ИГРАЕТ"
+                        val artwork = mediaItem?.mediaMetadata?.artworkUri?.toString()
+                        if (!artwork.isNullOrBlank()) loadCover(artwork) else coverImage.setImageResource(android.R.drawable.ic_media_play)
                     }
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         playPauseButton.text = if (isPlaying) "⏸" else "▶"
@@ -177,7 +242,8 @@ class MainActivity : AppCompatActivity() {
                 for (i in 0 until array.length()) {
                     val item = array.getJSONObject(i)
                     if (!item.has("previewUrl")) continue
-                    tracks.add(Track(item.optString("trackId", item.optString("previewUrl")), item.optString("trackName", "Unknown track"), item.optString("artistName", "Unknown artist"), item.optString("previewUrl")))
+                    val artwork = item.optString("artworkUrl100", "").replace("100x100bb", "600x600bb")
+                    tracks.add(Track(item.optString("trackId", item.optString("previewUrl")), item.optString("trackName", "Unknown track"), item.optString("artistName", "Unknown artist"), item.optString("previewUrl"), artwork))
                 }
                 runOnUiThread {
                     currentTracks = tracks
@@ -186,6 +252,30 @@ class MainActivity : AppCompatActivity() {
                     if (tracks.isEmpty()) status.text = "Превью не найдены. Попробуй другой жанр."
                 }
             } catch (e: Exception) { runOnUiThread { status.text = "Ошибка поиска. Проверь интернет и попробуй снова." } }
+        }
+    }
+
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun formatTime(ms: Long): String {
+        val total = (ms / 1000).coerceAtLeast(0)
+        return String.format(java.util.Locale.US, "%d:%02d", total / 60, total % 60)
+    }
+
+    private fun loadCover(imageUrl: String) {
+        executor.execute {
+            try {
+                val connection = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 10000
+                    readTimeout = 10000
+                }
+                val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) }
+                connection.disconnect()
+                if (bitmap != null) runOnUiThread { coverImage.setImageBitmap(bitmap) }
+            } catch (_: Exception) {
+                runOnUiThread { coverImage.setImageResource(android.R.drawable.ic_media_play) }
+            }
         }
     }
 
@@ -251,7 +341,7 @@ class MainActivity : AppCompatActivity() {
                         val queue = playbackQueue.map { item ->
                             MediaItem.Builder()
                                 .setUri(item.preview)
-                                .setMediaMetadata(MediaMetadata.Builder().setTitle(item.name).setArtist(item.artist).build())
+                                .setMediaMetadata(MediaMetadata.Builder().setTitle(item.name).setArtist(item.artist).setArtworkUri(if (item.artwork.isNotBlank()) Uri.parse(item.artwork) else null).build())
                                 .build()
                         }
                         val startIndex = tracks.indexOf(track).coerceAtLeast(0)
@@ -259,7 +349,8 @@ class MainActivity : AppCompatActivity() {
                         p.prepare()
                         p.play()
                         status.text = "Загружаю: " + track.name + " — " + track.artist
-                        nowPlaying.text = "Сейчас играет: " + track.name + "\\n" + track.artist
+                        nowPlaying.text = "СЕЙЧАС ИГРАЕТ"
+                        if (track.artwork.isNotBlank()) loadCover(track.artwork) + "\\n" + track.artist
                         playPauseButton.text = "⏸"
                     } catch (e: Exception) {
                         status.text = "Не удалось запустить трек: " + (e.localizedMessage ?: "ошибка плеера")
@@ -325,7 +416,7 @@ class MainActivity : AppCompatActivity() {
             val array = JSONArray(getSharedPreferences("rockmetal", MODE_PRIVATE).getString("favorites", "[]"))
             for (i in 0 until array.length()) {
                 val item = array.getJSONObject(i)
-                val track = Track(item.getString("id"), item.getString("name"), item.getString("artist"), item.getString("preview"))
+                val track = Track(item.getString("id"), item.getString("name"), item.getString("artist"), item.getString("preview"), item.optString("artwork", ""))
                 favorites[track.id] = track
             }
         } catch (_: Exception) { favorites.clear() }
@@ -334,13 +425,14 @@ class MainActivity : AppCompatActivity() {
     private fun saveFavorites() {
         val array = JSONArray()
         favorites.values.forEach { track ->
-            array.put(JSONObject().put("id", track.id).put("name", track.name).put("artist", track.artist).put("preview", track.preview))
+            array.put(JSONObject().put("id", track.id).put("name", track.name).put("artist", track.artist).put("preview", track.preview).put("artwork", track.artwork))
         }
         getSharedPreferences("rockmetal", MODE_PRIVATE).edit().putString("favorites", array.toString()).apply()
     }
 
     override fun onDestroy() {
         controllerFuture?.let { MediaController.releaseFuture(it) }
+        progressHandler.removeCallbacksAndMessages(null)
         executor.shutdownNow()
         super.onDestroy()
     }
