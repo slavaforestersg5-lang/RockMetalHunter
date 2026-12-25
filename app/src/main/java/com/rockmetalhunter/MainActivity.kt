@@ -7,6 +7,7 @@ import android.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
@@ -28,6 +29,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var results: LinearLayout
     private lateinit var status: TextView
     private lateinit var favoritesButton: Button
+    private lateinit var nowPlaying: TextView
+    private lateinit var playPauseButton: Button
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
     private var selectedGenre = "Heavy Metal"
@@ -57,6 +60,32 @@ class MainActivity : AppCompatActivity() {
         actions.addView(favoritesButton, LinearLayout.LayoutParams(0, -2, 1f))
         root.addView(actions)
         root.addView(Button(this).apply { text = "ЭКВАЛАЙЗЕР"; isAllCaps = false; setOnClickListener { showEqualizerDialog() } })
+        nowPlaying = TextView(this).apply {
+            text = "Сейчас играет: ничего не выбрано"
+            setTextColor(0xFFFFB74D.toInt()); textSize = 14f; setPadding(4, 10, 4, 4)
+        }
+        root.addView(nowPlaying)
+        val playerControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        val previousButton = Button(this).apply {
+            text = "⏮"; isAllCaps = false
+            setOnClickListener { controller?.let { if (it.hasPreviousMediaItem()) it.seekToPreviousMediaItem() } }
+        }
+        playPauseButton = Button(this).apply {
+            text = "▶"; isAllCaps = false
+            setOnClickListener {
+                controller?.let { p ->
+                    if (p.isPlaying) p.pause() else if (p.mediaItemCount > 0) p.play()
+                }
+            }
+        }
+        val nextButton = Button(this).apply {
+            text = "⏭"; isAllCaps = false
+            setOnClickListener { controller?.let { if (it.hasNextMediaItem()) it.seekToNextMediaItem() } }
+        }
+        playerControls.addView(previousButton, LinearLayout.LayoutParams(0, -2, 1f))
+        playerControls.addView(playPauseButton, LinearLayout.LayoutParams(0, -2, 1f))
+        playerControls.addView(nextButton, LinearLayout.LayoutParams(0, -2, 1f))
+        root.addView(playerControls)
         val note = TextView(this).apply { text = "Короткие превью из каталога Apple. Полные треки и офлайн-загрузка требуют легальных музыкальных источников."; setTextColor(0xFFAAAAAA.toInt()); textSize = 12f; setPadding(0, 8, 0, 12) }
         root.addView(note)
         val scroll = ScrollView(this)
@@ -72,6 +101,17 @@ class MainActivity : AppCompatActivity() {
                     override fun onPlayerError(error: PlaybackException) {
                         status.text = "Ошибка аудио: " + (error.localizedMessage ?: "не удалось воспроизвести трек")
                         Toast.makeText(this@MainActivity, "Не удалось запустить аудио", Toast.LENGTH_LONG).show()
+                    }
+                    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                        val title = mediaItem?.mediaMetadata?.title?.toString() ?: "неизвестный трек"
+                        val artist = mediaItem?.mediaMetadata?.artist?.toString() ?: ""
+                        nowPlaying.text = "Сейчас играет: $title\n$artist"
+                    }
+                    override fun onIsPlayingChanged(isPlaying: Boolean) {
+                        playPauseButton.text = if (isPlaying) "⏸" else "▶"
+                    }
+                    override fun onPlaybackStateChanged(playbackState: Int) {
+                        if (playbackState == Player.STATE_ENDED) playPauseButton.text = "▶"
                     }
                 })
             } catch (e: Exception) {
@@ -128,12 +168,19 @@ class MainActivity : AppCompatActivity() {
                     if (p == null) { status.text = "Плеер подключается, попробуй ещё раз"; return@setOnClickListener }
                     try {
                         status.text = "Подключаю аудио…"
-                        p.stop()
-                        p.clearMediaItems()
-                        p.setMediaItem(MediaItem.fromUri(track.preview))
+                        val queue = tracks.map { item ->
+                            MediaItem.Builder()
+                                .setUri(item.preview)
+                                .setMediaMetadata(MediaMetadata.Builder().setTitle(item.name).setArtist(item.artist).build())
+                                .build()
+                        }
+                        val startIndex = tracks.indexOf(track).coerceAtLeast(0)
+                        p.setMediaItems(queue, startIndex, 0L)
                         p.prepare()
                         p.play()
                         status.text = "Загружаю: " + track.name + " — " + track.artist
+                        nowPlaying.text = "Сейчас играет: " + track.name + "\\n" + track.artist
+                        playPauseButton.text = "⏸"
                     } catch (e: Exception) {
                         status.text = "Не удалось запустить трек: " + (e.localizedMessage ?: "ошибка плеера")
                         Toast.makeText(this@MainActivity, "Ошибка запуска воспроизведения", Toast.LENGTH_LONG).show()
