@@ -285,7 +285,34 @@ class MainActivity : AppCompatActivity() {
         }
         resultsPage.addView(note)
 
-        val mainScroll = ScrollView(this).apply { isFillViewport = true; addView(mainPage) }
+        val mainScroll = ScrollView(this).apply {
+            isFillViewport = true
+            clipToPadding = false
+            isVerticalScrollBarEnabled = false
+            addView(mainPage)
+        }
+        // Fit the player page to the real app viewport after system bars are applied.
+        mainScroll.viewTreeObserver.addOnGlobalLayoutListener {
+            val availableHeight = mainScroll.height
+            val availableWidth = mainScroll.width
+            if (availableHeight > 0 && availableWidth > 0) {
+                mainPage.measure(
+                    View.MeasureSpec.makeMeasureSpec(availableWidth, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+                )
+                val contentHeight = mainPage.measuredHeight
+                if (contentHeight > 0) {
+                    val verticalFit = (availableHeight.toFloat() / contentHeight.toFloat()).coerceAtMost(1f)
+                    mainPage.pivotY = 0f
+                    mainPage.scaleY = verticalFit
+                    val params = mainPage.layoutParams
+                    if (params != null && params.height != availableHeight) {
+                        params.height = availableHeight
+                        mainPage.layoutParams = params
+                    }
+                }
+            }
+        }
         val tracksScroll = ScrollView(this).apply { isFillViewport = true; addView(resultsPage) }
         horizontalPages = HorizontalScrollView(this).apply {
             isHorizontalScrollBarEnabled = false
