@@ -38,6 +38,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var shuffleButton: Button
     private lateinit var repeatButton: Button
     private lateinit var coverImage: ImageView
+    private lateinit var playerTrackTitle: TextView
+    private lateinit var playerArtist: TextView
     private lateinit var progressBar: SeekBar
     private lateinit var timeLabel: TextView
     private val progressHandler = Handler(Looper.getMainLooper())
@@ -89,14 +91,21 @@ class MainActivity : AppCompatActivity() {
             contentDescription = "Обложка альбома"
         }
         playerPanel.addView(coverImage, LinearLayout.LayoutParams(-1, dp(220)))
-        val playerTitle = TextView(this).apply {
-            text = "ROCK METAL HUNTER"
+        playerTrackTitle = TextView(this).apply {
+            text = "Выбери трек"
             textSize = 19f
             gravity = Gravity.CENTER
             setTextColor(0xFFFF7043.toInt())
             setPadding(0, 12, 0, 2)
         }
-        playerPanel.addView(playerTitle)
+        playerArtist = TextView(this).apply {
+            text = "RockMetal Hunter"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFE0E0E0.toInt())
+        }
+        playerPanel.addView(playerTrackTitle)
+        playerPanel.addView(playerArtist)
         timeLabel = TextView(this).apply {
             text = "0:00                                      0:00"
             textSize = 12f
@@ -204,6 +213,8 @@ class MainActivity : AppCompatActivity() {
                         val title = mediaItem?.mediaMetadata?.title?.toString() ?: "неизвестный трек"
                         val artist = mediaItem?.mediaMetadata?.artist?.toString() ?: ""
                         nowPlaying.text = "СЕЙЧАС ИГРАЕТ"
+                        playerTrackTitle.text = title
+                        playerArtist.text = artist
                         val artwork = mediaItem?.mediaMetadata?.artworkUri?.toString()
                         if (!artwork.isNullOrBlank()) loadCover(artwork) else coverImage.setImageResource(android.R.drawable.ic_media_play)
                     }
@@ -350,6 +361,8 @@ class MainActivity : AppCompatActivity() {
                         p.play()
                         status.text = "Загружаю: " + track.name + " — " + track.artist
                         nowPlaying.text = "СЕЙЧАС ИГРАЕТ"
+                        playerTrackTitle.text = track.name
+                        playerArtist.text = track.artist
                         if (track.artwork.isNotBlank()) loadCover(track.artwork) + "\\n" + track.artist
                         playPauseButton.text = "⏸"
                     } catch (e: Exception) {
