@@ -33,6 +33,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var results: LinearLayout
     private lateinit var status: TextView
     private lateinit var favoritesButton: Button
+    private lateinit var searchInput: EditText
     private lateinit var nowPlaying: TextView
     private lateinit var playPauseButton: Button
     private lateinit var shuffleButton: Button
@@ -67,8 +68,24 @@ class MainActivity : AppCompatActivity() {
             genreRow.addView(b)
         }
         genreScroll.addView(genreRow); root.addView(genreScroll)
+        searchInput = EditText(this).apply {
+            hint = "Название группы или песни"
+            setHintTextColor(0xFFAAAAAA.toInt())
+            setTextColor(0xFFFFFFFF.toInt())
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT
+            setPadding(12, 4, 12, 4)
+        }
+        root.addView(searchInput)
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val searchButton = Button(this).apply { text = "ИСКАТЬ"; isAllCaps = false; setOnClickListener { showingFavorites = false; search(selectedGenre) } }
+        val searchButton = Button(this).apply {
+            text = "ИСКАТЬ"; isAllCaps = false
+            setOnClickListener {
+                showingFavorites = false
+                val query = searchInput.text.toString().trim().ifBlank { selectedGenre }
+                search(query)
+            }
+        }
         favoritesButton = Button(this).apply { text = "★ ИЗБРАННОЕ (" + favorites.size + ")"; isAllCaps = false; setOnClickListener { showingFavorites = true; renderFavorites() } }
         actions.addView(searchButton, LinearLayout.LayoutParams(0, -2, 1f))
         actions.addView(favoritesButton, LinearLayout.LayoutParams(0, -2, 1f))
