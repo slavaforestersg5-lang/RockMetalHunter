@@ -8,6 +8,7 @@ import android.net.Uri
 import android.view.Gravity
 import android.widget.*
 import android.app.AlertDialog
+import android.app.Dialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
@@ -195,6 +196,10 @@ class MainActivity : AppCompatActivity() {
             text = "☷ ОЧЕРЕДЬ ВОСПРОИЗВЕДЕНИЯ"; isAllCaps = false
             setOnClickListener { showPlaybackQueue() }
         })
+        root.addView(Button(this).apply {
+            text = "⛶ ПОЛНОЭКРАННЫЙ ПЛЕЕР"; isAllCaps = false
+            setOnClickListener { showFullPlayerDialog() }
+        })
         val resultsHeading = TextView(this).apply {
             text = "НАЙДЕННЫЕ ТРЕКИ"
             textSize = 16f
@@ -331,6 +336,189 @@ class MainActivity : AppCompatActivity() {
             Player.REPEAT_MODE_ONE -> "🔂 ПОВТОР: ОДИН ТРЕК"
             else -> "🔁 ПОВТОР: ВЫКЛ"
         }
+    }
+
+    private fun showFullPlayerDialog() {
+        val p = controller
+        if (p == null || p.mediaItemCount == 0) {
+            Toast.makeText(this, "Сначала запусти трек из списка", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        val dialog = Dialog(this)
+        val page = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(24), dp(18), dp(24), dp(18))
+            setBackgroundColor(0xFF101010.toInt())
+        }
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val heading = TextView(this).apply {
+            text = "NOW PLAYING"
+            textSize = 15f
+            setTextColor(0xFFFF7043.toInt())
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(heading, LinearLayout.LayoutParams(0, dp(48), 1f))
+        header.addView(Button(this).apply {
+            text = "✕"
+            isAllCaps = false
+            setOnClickListener { dialog.dismiss() }
+        })
+        page.addView(header)
+
+        val artwork = ImageView(this).apply {
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            setBackgroundColor(0xFF292929.toInt())
+            contentDescription = "Обложка текущего альбома"
+            setImageResource(android.R.drawable.ic_media_play)
+        }
+        page.addView(artwork, LinearLayout.LayoutParams(-1, dp(280)).apply {
+            topMargin = dp(12)
+            bottomMargin = dp(18)
+        })
+
+        val fullTitle = TextView(this).apply {
+            text = p.currentMediaItem?.mediaMetadata?.title?.toString() ?: "Неизвестный трек"
+            textSize = 22f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFFFFFFF.toInt())
+            maxLines = 2
+        }
+        val fullArtist = TextView(this).apply {
+            text = p.currentMediaItem?.mediaMetadata?.artist?.toString() ?: ""
+            textSize = 16f
+            gravity = Gravity.CENTER
+            setTextColor(0xFFFF7043.toInt())
+            setPadding(0, dp(6), 0, dp(10))
+        }
+        page.addView(fullTitle)
+        page.addView(fullArtist)
+
+        val fullTimes = TextView(this).apply {
+            text = formatTime(p.currentPosition) + "                              " + formatTime(p.duration.coerceAtLeast(0L))
+            textSize = 12f
+            setTextColor(0xFFBDBDBD.toInt())
+        }
+        page.addView(fullTimes)
+        val fullSeek = SeekBar(this).apply {
+            max = 1000
+            progress = if (p.duration > 0) ((p.currentPosition.toDouble() / p.duration) * 1000).toInt().coerceIn(0, 1000) else 0
+        }
+        var seeking = false
+        fullSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onStartTrackingTouch(bar: SeekBar?) { seeking = true }
+            override fun onStopTrackingTouch(bar: SeekBar?) {
+                if (p.duration > 0) p.seekTo((p.duration * (fullSeek.progress / 1000f)).toLong())
+                seeking = false
+            }
+            override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {}
+        })
+        page.addView(fullSeek)
+
+        val controls = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            setPadding(0, dp(12), 0, dp(8))
+        }
+        controls.addView(Button(this).apply {
+            text = "⏮"; textSize = 22f; isAllCaps = false
+            setOnClickListener { if (p.hasPreviousMediaItem()) p.seekToPreviousMediaItem() }
+        }, LinearLayout.LayoutParams(0, dp(64), 1f))
+        val fullPlay = Button(this).apply {
+            text = if (p.isPlaying) "⏸" else "▶"
+            textSize = 26f
+            isAllCaps = false
+            setOnClickListener {
+                if (p.isPlaying) p.pause() else p.play()
+                text = if (p.isPlaying) "⏸" else "▶"
+            }
+        }
+        controls.addView(fullPlay, LinearLayout.LayoutParams(0, dp(64), 1.3f))
+        controls.addView(Button(this).apply {
+            text = "⏭"; textSize = 22f; isAllCaps = false
+            setOnClickListener { if (p.hasNextMediaItem()) p.seekToNextMediaItem() }
+        }, LinearLayout.LayoutParams(0, dp(64), 1f))
+        page.addView(controls)
+
+        val modes = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+        }
+        val fullShuffle = Button(this).apply {
+            isAllCaps = false
+            text = if (p.shuffleModeEnabled) "🔀 Перемешивание: ВКЛ" else "🔀 Перемешивание: ВЫКЛ"
+            setOnClickListener {
+                p.shuffleModeEnabled = !p.shuffleModeEnabled
+                text = if (p.shuffleModeEnabled) "🔀 Перемешивание: ВКЛ" else "🔀 Перемешивание: ВЫКЛ"
+                updateShuffleButton(p.shuffleModeEnabled)
+            }
+        }
+        val fullRepeat = Button(this).apply {
+            isAllCaps = false
+            text = when (p.repeatMode) {
+                Player.REPEAT_MODE_ALL -> "🔁 Повтор всех"
+                Player.REPEAT_MODE_ONE -> "🔂 Повтор одного"
+                else -> "Повтор: выкл"
+            }
+            setOnClickListener {
+                p.repeatMode = when (p.repeatMode) {
+                    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                    Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                    else -> Player.REPEAT_MODE_OFF
+                }
+                text = when (p.repeatMode) {
+                    Player.REPEAT_MODE_ALL -> "🔁 Повтор всех"
+                    Player.REPEAT_MODE_ONE -> "🔂 Повтор одного"
+                    else -> "Повтор: выкл"
+                }
+                updateRepeatButton(p.repeatMode)
+            }
+        }
+        modes.addView(fullShuffle, LinearLayout.LayoutParams(0, -2, 1f))
+        modes.addView(fullRepeat, LinearLayout.LayoutParams(0, -2, 1f))
+        page.addView(modes)
+
+        dialog.setContentView(page)
+        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
+        dialog.show()
+        dialog.window?.setLayout(-1, -1)
+
+        val artworkUrl = p.currentMediaItem?.mediaMetadata?.artworkUri?.toString()
+        if (!artworkUrl.isNullOrBlank()) {
+            executor.execute {
+                try {
+                    val connection = (URL(artworkUrl).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 10000
+                        readTimeout = 10000
+                    }
+                    val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) }
+                    connection.disconnect()
+                    if (bitmap != null) runOnUiThread { if (dialog.isShowing) artwork.setImageBitmap(bitmap) }
+                } catch (_: Exception) { }
+            }
+        }
+
+        val ticker = object : Runnable {
+            override fun run() {
+                if (!dialog.isShowing) return
+                val duration = p.duration.coerceAtLeast(0L)
+                val position = p.currentPosition.coerceAtLeast(0L)
+                if (!seeking && duration > 0) {
+                    fullSeek.progress = ((position.toDouble() / duration.toDouble()) * 1000).toInt().coerceIn(0, 1000)
+                }
+                fullTimes.text = formatTime(position) + "                              " + formatTime(duration)
+                fullPlay.text = if (p.isPlaying) "⏸" else "▶"
+                val item = p.currentMediaItem
+                fullTitle.text = item?.mediaMetadata?.title?.toString() ?: "Неизвестный трек"
+                fullArtist.text = item?.mediaMetadata?.artist?.toString() ?: ""
+                progressHandler.postDelayed(this, 400)
+            }
+        }
+        progressHandler.post(ticker)
     }
 
     private fun showPlaybackQueue() {
