@@ -178,8 +178,10 @@ class MainActivity : AppCompatActivity() {
         playerPanel.addView(playerArtist)
         audioInfoTicker = TextView(this).apply {
             text = "Виконавець • композиція • формат / бітрейт"
-            textSize = 10f
-            setTextColor(0xFFFFA07A.toInt())
+            textSize = 13f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+            letterSpacing = 0.025f
+            setTextColor(0xFFFFB08E.toInt())
             gravity = Gravity.CENTER_VERTICAL
             isSingleLine = true
             ellipsize = android.text.TextUtils.TruncateAt.MARQUEE
@@ -187,7 +189,7 @@ class MainActivity : AppCompatActivity() {
             isSelected = true
             setPadding(dp(8), dp(3), dp(8), dp(3))
         }
-        playerPanel.addView(audioInfoTicker, LinearLayout.LayoutParams(-1, dp(24)))
+        playerPanel.addView(audioInfoTicker, LinearLayout.LayoutParams(-1, dp(30)))
         timeLabel = TextView(this).apply {
             text = "0:00                                                        0:00"
             textSize = 9f
@@ -1069,6 +1071,8 @@ class MainActivity : AppCompatActivity() {
     private fun updateAudioInfo(track: Track) {
         var bitrate = ""
         var format = ""
+        var year = ""
+        var album = track.album.trim()
         if (track.id.startsWith("local:")) {
             val retriever = android.media.MediaMetadataRetriever()
             try {
@@ -1076,7 +1080,13 @@ class MainActivity : AppCompatActivity() {
                 val raw = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_BITRATE)?.toLongOrNull()
                 if (raw != null && raw > 0) bitrate = "${raw / 1000} kbps"
                 format = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_MIMETYPE).orEmpty()
+                if (album.isBlank()) album = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ALBUM).orEmpty().trim()
+                year = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_YEAR).orEmpty().take(4)
             } catch (_: Exception) {} finally { try { retriever.release() } catch (_: Exception) {} }
+        }
+        if (year.isBlank()) {
+            val releaseDate = controller?.currentMediaItem?.mediaMetadata?.releaseDate?.toString().orEmpty()
+            year = Regex("(19|20)\\d{2}").find(releaseDate)?.value.orEmpty()
         }
         if (format.isBlank()) format = when {
             track.preview.contains(".mp3", true) -> "MP3"
@@ -1094,7 +1104,9 @@ class MainActivity : AppCompatActivity() {
             else -> format.substringAfter("/").uppercase()
         }
         val info = listOf(format, bitrate).filter { it.isNotBlank() }.joinToString(" • ")
-        audioInfoTicker.text = "${track.artist} — ${track.name} • ${info.ifBlank { "якість невідома" }}"
+        val albumInfo = album.ifBlank { "альбом невідомий" }
+        val yearInfo = year.ifBlank { "рік невідомий" }
+        audioInfoTicker.text = "${track.artist}  •  ${track.name}  •  Альбом: ${albumInfo}  •  ${yearInfo}  •  ${info.ifBlank { "якість невідома" }}"
         audioInfoTicker.isSelected = true
     }
 
