@@ -373,6 +373,7 @@ class MainActivity : AppCompatActivity() {
         pages.addView(tracksScroll, LinearLayout.LayoutParams(pageWidth, -1))
         horizontalPages.addView(pages, ViewGroup.LayoutParams(-2, -1))
         setContentView(horizontalPages)
+        applySkin()
         horizontalPages.post { horizontalPages.scrollTo(0, 0) }
         val progressTask = object : Runnable {
             override fun run() {
