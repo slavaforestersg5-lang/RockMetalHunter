@@ -34,6 +34,7 @@ class MainActivity : AppCompatActivity() {
     private val executor = Executors.newSingleThreadExecutor()
     private val thumbnailExecutor = Executors.newFixedThreadPool(2)
     private lateinit var results: LinearLayout
+    private lateinit var horizontalPages: HorizontalScrollView
     private lateinit var status: TextView
     private lateinit var favoritesButton: Button
     private lateinit var searchInput: EditText
@@ -59,18 +60,18 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         loadFavorites()
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 20, 24, 12); setBackgroundColor(0xFF101010.toInt()) }
+        val mainPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(24, 20, 24, 12); setBackgroundColor(0xFF101010.toInt()) }
         val title = TextView(this).apply { text = "ROCK\nMETAL HUNTER"; textSize = 27f; setTextColor(0xFFFF5722.toInt()); gravity = Gravity.CENTER; setPadding(0, 8, 0, 16) }
-        root.addView(title)
+        mainPage.addView(title)
         status = TextView(this).apply { text = "Выбери жанр и ищи музыку"; setTextColor(0xFFE0E0E0.toInt()); textSize = 14f }
-        root.addView(status)
+        mainPage.addView(status)
         val genreScroll = HorizontalScrollView(this)
         val genreRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         genres.forEach { genre ->
             val b = Button(this).apply { text = genre; isAllCaps = false; setOnClickListener { selectedGenre = genre; showingFavorites = false; search(genre) } }
             genreRow.addView(b)
         }
-        genreScroll.addView(genreRow); root.addView(genreScroll)
+        genreScroll.addView(genreRow); mainPage.addView(genreScroll)
         searchInput = EditText(this).apply {
             hint = "Название группы или песни"
             setHintTextColor(0xFFAAAAAA.toInt())
@@ -79,7 +80,7 @@ class MainActivity : AppCompatActivity() {
             inputType = android.text.InputType.TYPE_CLASS_TEXT
             setPadding(12, 4, 12, 4)
         }
-        root.addView(searchInput)
+        mainPage.addView(searchInput)
         val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val searchButton = Button(this).apply {
             text = "ИСКАТЬ"; isAllCaps = false
@@ -89,16 +90,16 @@ class MainActivity : AppCompatActivity() {
                 search(query)
             }
         }
-        favoritesButton = Button(this).apply { text = "★ ИЗБРАННОЕ (" + favorites.size + ")"; isAllCaps = false; setOnClickListener { showingFavorites = true; renderFavorites() } }
+        favoritesButton = Button(this).apply { text = "★ ИЗБРАННОЕ (" + favorites.size + ")"; isAllCaps = false; setOnClickListener { showingFavorites = true; renderFavorites(); horizontalPages.post { horizontalPages.smoothScrollTo(horizontalPages.width, 0) } } }
         actions.addView(searchButton, LinearLayout.LayoutParams(0, -2, 1f))
         actions.addView(favoritesButton, LinearLayout.LayoutParams(0, -2, 1f))
-        root.addView(actions)
-        root.addView(Button(this).apply { text = "ЭКВАЛАЙЗЕР"; isAllCaps = false; setOnClickListener { showEqualizerDialog() } })
+        mainPage.addView(actions)
+        mainPage.addView(Button(this).apply { text = "ЭКВАЛАЙЗЕР"; isAllCaps = false; setOnClickListener { showEqualizerDialog() } })
         nowPlaying = TextView(this).apply {
             text = "Сейчас играет: ничего не выбрано"
             setTextColor(0xFFFFB74D.toInt()); textSize = 14f; setPadding(4, 10, 4, 4)
         }
-        root.addView(nowPlaying)
+        mainPage.addView(nowPlaying)
         val playerPanel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -146,7 +147,7 @@ class MainActivity : AppCompatActivity() {
             })
         }
         playerPanel.addView(progressBar)
-        root.addView(playerPanel)
+        mainPage.addView(playerPanel)
         val playerControls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         val previousButton = Button(this).apply {
             text = "⏮"; isAllCaps = false
@@ -167,7 +168,7 @@ class MainActivity : AppCompatActivity() {
         playerControls.addView(previousButton, LinearLayout.LayoutParams(0, -2, 1f))
         playerControls.addView(playPauseButton, LinearLayout.LayoutParams(0, -2, 1f))
         playerControls.addView(nextButton, LinearLayout.LayoutParams(0, -2, 1f))
-        root.addView(playerControls)
+        mainPage.addView(playerControls)
         shuffleButton = Button(this).apply {
             isAllCaps = false
             text = "🔀 ПЕРЕМЕШИВАНИЕ: ВЫКЛ"
@@ -178,7 +179,7 @@ class MainActivity : AppCompatActivity() {
                 } ?: run { status.text = "Плеер ещё подключается" }
             }
         }
-        root.addView(shuffleButton)
+        mainPage.addView(shuffleButton)
         repeatButton = Button(this).apply {
             isAllCaps = false
             text = "🔁 ПОВТОР: ВЫКЛ"
@@ -193,33 +194,49 @@ class MainActivity : AppCompatActivity() {
                 } ?: run { status.text = "Плеер ещё подключается" }
             }
         }
-        root.addView(repeatButton)
-        root.addView(Button(this).apply {
+        mainPage.addView(repeatButton)
+        mainPage.addView(Button(this).apply {
             text = "☷ ОЧЕРЕДЬ ВОСПРОИЗВЕДЕНИЯ"; isAllCaps = false
             setOnClickListener { showPlaybackQueue() }
         })
-        root.addView(Button(this).apply {
+        mainPage.addView(Button(this).apply {
             text = "⛶ ПОЛНОЭКРАННЫЙ ПЛЕЕР"; isAllCaps = false
             setOnClickListener { showFullPlayerDialog() }
         })
+        val resultsPage = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(18, 20, 18, 16)
+            setBackgroundColor(0xFF101010.toInt())
+        }
         val resultsHeading = TextView(this).apply {
             text = "НАЙДЕННЫЕ ТРЕКИ"
-            textSize = 16f
+            textSize = 21f
             setTextColor(0xFFFF7043.toInt())
-            setPadding(4, 12, 4, 6)
+            setPadding(4, 8, 4, 14)
         }
-        root.addView(resultsHeading)
-        // The results live directly inside the page scroll view.
-        // Avoid nested vertical ScrollViews: on compact phones the inner list
-        // can appear stuck and show only its first couple of rows.
+        resultsPage.addView(resultsHeading)
         results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        root.addView(results, LinearLayout.LayoutParams(-1, -2))
+        resultsPage.addView(results, LinearLayout.LayoutParams(-1, -2))
+        val note = TextView(this).apply {
+            text = "Короткие превью из каталога Apple. Полные треки и офлайн-загрузка требуют легальных музыкальных источников."
+            setTextColor(0xFFAAAAAA.toInt()); textSize = 12f; setPadding(0, 12, 0, 12)
+        }
+        resultsPage.addView(note)
 
-        val note = TextView(this).apply { text = "Короткие превью из каталога Apple. Полные треки и офлайн-загрузка требуют легальных музыкальных источников."; setTextColor(0xFFAAAAAA.toInt()); textSize = 12f; setPadding(0, 8, 0, 12) }
-        root.addView(note)
-        val pageScroll = ScrollView(this).apply { setFillViewport(true) }
-        pageScroll.addView(root)
-        setContentView(pageScroll)
+        val mainScroll = ScrollView(this).apply { isFillViewport = true; addView(mainPage) }
+        val tracksScroll = ScrollView(this).apply { isFillViewport = true; addView(resultsPage) }
+        horizontalPages = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            isFillViewport = true
+            overScrollMode = android.view.View.OVER_SCROLL_NEVER
+        }
+        val pages = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val pageWidth = resources.displayMetrics.widthPixels
+        pages.addView(mainScroll, LinearLayout.LayoutParams(pageWidth, -1))
+        pages.addView(tracksScroll, LinearLayout.LayoutParams(pageWidth, -1))
+        horizontalPages.addView(pages, HorizontalScrollView.LayoutParams(-2, -1))
+        setContentView(horizontalPages)
+        horizontalPages.post { horizontalPages.scrollTo(0, 0) }
         val progressTask = object : Runnable {
             override fun run() {
                 val p = controller
@@ -296,6 +313,7 @@ class MainActivity : AppCompatActivity() {
                     currentTracks = tracks
                     status.text = "Найдено превью: " + tracks.size
                     renderTracks(tracks)
+                    horizontalPages.post { horizontalPages.smoothScrollTo(horizontalPages.width, 0) }
                     if (tracks.isEmpty()) status.text = "Превью не найдены. Попробуй другой жанр."
                 }
             } catch (e: Exception) { runOnUiThread { status.text = "Ошибка поиска. Проверь интернет и попробуй снова." } }
