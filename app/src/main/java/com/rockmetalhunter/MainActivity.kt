@@ -1117,9 +1117,10 @@ class MainActivity : AppCompatActivity() {
             try {
                 fun fetchJson(url: String): JSONObject {
                     val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 9000
-                        readTimeout = 9000
-                        setRequestProperty("User-Agent", "RockMetalHunter/1.3.7 (Android)")
+                        connectTimeout = 10000
+                        readTimeout = 10000
+                        requestMethod = "GET"
+                        setRequestProperty("User-Agent", "RockMetalHunter/1.3.8 (Android; album metadata lookup)")
                         setRequestProperty("Accept", "application/json")
                     }
                     return try {
@@ -1127,63 +1128,134 @@ class MainActivity : AppCompatActivity() {
                         JSONObject(stream?.bufferedReader()?.use { it.readText() } ?: "{}")
                     } finally { conn.disconnect() }
                 }
+
+                fun clean(value: String): String = value.lowercase()
+                    .replace(Regex("\\(.*?\\)|\\[.*?\\]"), " ")
+                    .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+                    .replace(Regex("\\s+"), " ").trim()
+
+                fun similarity(a: String, b: String): Int {
+                    val x = clean(a)
+                    val y = clean(b)
+                    if (x.isBlank() || y.isBlank()) return 0
+                    if (x == y) return 20
+                    if (x.contains(y) || y.contains(x)) return 10
+                    val xs = x.split(" ").toSet()
+                    val ys = y.split(" ").toSet()
+                    val common = xs.intersect(ys).size
+                    return if (common == 0) 0 else (common * 12 / maxOf(xs.size, ys.size)).coerceAtMost(9)
+                }
+
                 val artist = track.artist.trim()
                 val title = track.name.trim()
+                val titleVariants = linkedSetOf(title, title.replace(Regex("\\s*[-–—:]\\s*"), " "), title.replace(Regex("\\s*\\(.*?\\)"), "").trim())
+                val artistVariants = linkedSetOf(artist, artist.substringBefore(" feat.", artist), artist.substringBefore(" ft.", artist))
                 val queries = linkedSetOf<String>()
-                if (artist.isNotBlank() && title.isNotBlank()) {
-                    queries.add("recording:\"$title\" AND artist:\"$artist\"")
-                    queries.add("\"$title\" AND artist:\"$artist\"")
+                for (a in artistVariants.filter { it.isNotBlank() }) {
+                    for (t in titleVariants.filter { it.isNotBlank() }) {
+                        queries.add("recording:\"$t\" AND artist:\"$a\"")
+                        queries.add("\"$t\" AND artist:\"$a\"")
+                        queries.add("$t AND artist:$a")
+                    }
                 }
-                if (artist.isNotBlank() && knownAlbum.isNotBlank()) queries.add("release:\"$knownAlbum\" AND artist:\"$artist\"")
-                for (query in queries) {
-                    val url = "https://musicbrainz.org/ws/2/recording/?query=${URLEncoder.encode(query, "UTF-8")}&fmt=json&inc=releases&limit=50"
+                if (artist.isNotBlank() && knownAlbum.isNotBlank()) {
+                    queries.add("release:\"$knownAlbum\" AND artist:\"$artist\"")
+                }
+
+                var bestMusicBrainzScore = -1
+                for (query in queries.take(10)) {
+                    val url = "https://musicbrainz.org/ws/2/recording/?query=${URLEncoder.encode(query, "UTF-8")}&fmt=json&inc=releases+artist-credits&limit=100"
                     val recordings = fetchJson(url).optJSONArray("recordings") ?: continue
-                    var bestScore = -1
                     for (i in 0 until recordings.length()) {
                         val rec = recordings.optJSONObject(i) ?: continue
                         val recTitle = rec.optString("title", "")
-                        val scoreTitle = if (recTitle.equals(title, true)) 12 else if (recTitle.contains(title, true) || title.contains(recTitle, true)) 5 else 0
+                        val titleScore = similarity(title, recTitle)
+                        if (titleScore < 10) continue
+                        val credits = rec.optJSONArray("artist-credit")
+                        val creditedArtist = buildString {
+                            if (credits != null) for (k in 0 until credits.length()) {
+                                val item = credits.optJSONObject(k)
+                                append(item?.optJSONObject("artist")?.optString("name", "").orEmpty())
+                                append(item?.optString("name", "").orEmpty())
+                            }
+                        }
+                        val artistScore = similarity(artist, creditedArtist)
+                        if (artistScore < 8) continue
                         val releases = rec.optJSONArray("releases") ?: continue
                         for (j in 0 until releases.length()) {
                             val rel = releases.optJSONObject(j) ?: continue
-                            val relTitle = rel.optString("title", "")
+                            val relTitle = rel.optString("title", "").trim()
                             val date = rel.optString("date", "")
-                            var score = scoreTitle
-                            if (knownAlbum.isNotBlank() && relTitle.equals(knownAlbum, true)) score += 15
-                            else if (knownAlbum.isNotBlank() && (relTitle.contains(knownAlbum, true) || knownAlbum.contains(relTitle, true))) score += 6
-                            if (date.matches(Regex("\\d{4}.*"))) score += 2
-                            if (score > bestScore) {
-                                bestScore = score
-                                if (relTitle.isNotBlank()) foundAlbum = relTitle
-                                if (date.length >= 4) foundYear = date.substring(0, 4)
+                            if (relTitle.isBlank()) continue
+                            var score = titleScore + artistScore
+                            if (knownAlbum.isNotBlank()) score += similarity(knownAlbum, relTitle)
+                            if (date.matches(Regex("\\d{4}.*"))) score += 3
+                            if (rel.optString("status", "").equals("Official", true)) score += 2
+                            if (score > bestMusicBrainzScore) {
+                                bestMusicBrainzScore = score
+                                foundAlbum = relTitle
+                                if (date.length >= 4 && date.take(4).all { it.isDigit() }) foundYear = date.take(4)
                             }
                         }
                     }
-                    if (foundAlbum.isNotBlank() && foundYear.isNotBlank()) break
+                    if (bestMusicBrainzScore >= 45 && foundAlbum.isNotBlank() && foundYear.isNotBlank()) break
                 }
+
+                // Deezer returns album release dates and is a useful independent cross-check.
                 if (foundAlbum.isBlank() || foundYear.isBlank()) {
-                    val q = URLEncoder.encode("$artist $title", "UTF-8")
-                    val data = fetchJson("https://api.deezer.com/search/track?q=$q&limit=50").optJSONArray("data") ?: JSONArray()
-                    var best = -1
-                    for (i in 0 until data.length()) {
-                        val item = data.optJSONObject(i) ?: continue
-                        val a = item.optJSONObject("artist")?.optString("name", "").orEmpty()
-                        val t = item.optString("title", "")
-                        var score = 0
-                        if (a.equals(artist, true)) score += 10 else if (a.contains(artist, true) || artist.contains(a, true)) score += 5
-                        if (t.equals(title, true)) score += 12 else if (t.contains(title, true) || title.contains(t, true)) score += 5
-                        if (score > best) {
-                            best = score
-                            val albumObj = item.optJSONObject("album")
-                            if (foundAlbum.isBlank()) foundAlbum = albumObj?.optString("title", "").orEmpty()
-                            if (foundYear.isBlank()) {
-                                val date = item.optString("release_date", "")
-                                if (date.length >= 4) foundYear = date.substring(0, 4)
+                    var bestDeezerScore = -1
+                    val deezerQueries = linkedSetOf("$artist $title", "\"$title\" $artist", "$title $artist")
+                    for (query in deezerQueries) {
+                        val encoded = URLEncoder.encode(query, "UTF-8")
+                        val data = fetchJson("https://api.deezer.com/search/track?q=$encoded&limit=100").optJSONArray("data") ?: continue
+                        for (i in 0 until data.length()) {
+                            val item = data.optJSONObject(i) ?: continue
+                            val a = item.optJSONObject("artist")?.optString("name", "").orEmpty()
+                            val t = item.optString("title", "")
+                            val albumObj = item.optJSONObject("album") ?: continue
+                            val albumName = albumObj.optString("title", "").trim()
+                            var score = similarity(artist, a) + similarity(title, t)
+                            if (knownAlbum.isNotBlank()) score += similarity(knownAlbum, albumName)
+                            if (score > bestDeezerScore && score >= 28) {
+                                bestDeezerScore = score
+                                if (foundAlbum.isBlank()) foundAlbum = albumName
+                                if (foundYear.isBlank()) {
+                                    val date = item.optString("release_date", "")
+                                    if (date.length >= 4 && date.take(4).all { it.isDigit() }) foundYear = date.take(4)
+                                }
                             }
                         }
+                        if (foundAlbum.isNotBlank() && foundYear.isNotBlank()) break
+                    }
+                }
+
+                // Apple Search API is a final fallback for tracks missing from the other catalogs.
+                if (foundAlbum.isBlank() || foundYear.isBlank()) {
+                    var bestAppleScore = -1
+                    for (query in linkedSetOf("$artist $title", "\"$title\" $artist")) {
+                        val encoded = URLEncoder.encode(query, "UTF-8")
+                        val items = fetchJson("https://itunes.apple.com/search?term=$encoded&entity=song&limit=100").optJSONArray("results") ?: continue
+                        for (i in 0 until items.length()) {
+                            val item = items.optJSONObject(i) ?: continue
+                            val a = item.optString("artistName", "")
+                            val t = item.optString("trackName", "")
+                            var score = similarity(artist, a) + similarity(title, t)
+                            val albumName = item.optString("collectionName", "").trim()
+                            if (knownAlbum.isNotBlank()) score += similarity(knownAlbum, albumName)
+                            if (score > bestAppleScore && score >= 28) {
+                                bestAppleScore = score
+                                if (foundAlbum.isBlank()) foundAlbum = albumName
+                                if (foundYear.isBlank()) {
+                                    val date = item.optString("releaseDate", "")
+                                    if (date.length >= 4 && date.take(4).all { it.isDigit() }) foundYear = date.take(4)
+                                }
+                            }
+                        }
+                        if (foundAlbum.isNotBlank() && foundYear.isNotBlank()) break
                     }
                 }
             } catch (_: Exception) {}
+
             if (foundAlbum.isNotBlank() || foundYear.isNotBlank()) {
                 val finalAlbum = foundAlbum
                 val finalYear = foundYear
