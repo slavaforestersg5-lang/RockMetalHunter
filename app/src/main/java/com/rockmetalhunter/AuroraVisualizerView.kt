@@ -28,7 +28,7 @@ class AuroraVisualizerView(context: Context) : View(context) {
     private var visualizer: Visualizer? = null
     private var playing = false
     private var attached = false
-    private var phase = 0f
+    private var phase = 0f\n    private var primaryColor = 0xFF54E6E0.toInt()\n    private var secondaryColor = 0xFF648BFF.toInt()\n\n    fun setThemeColors(primary: Int, secondary: Int) {\n        primaryColor = primary\n        secondaryColor = secondary\n        invalidate()\n    }
 
     private val frame = object : Runnable {
         override fun run() {
@@ -109,7 +109,7 @@ class AuroraVisualizerView(context: Context) : View(context) {
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        val colors = intArrayOf(0x0054E6E0, 0xFF54E6E0.toInt(), 0xFF648BFF.toInt(), 0x00B58CFF)
+        val colors = intArrayOf(primaryColor and 0x00FFFFFF, primaryColor, secondaryColor, secondaryColor and 0x00FFFFFF)
         val shader = LinearGradient(0f, 0f, w, 0f, colors, null, Shader.TileMode.CLAMP)
         val center = h * 0.5f
         val amplitudes = floatArrayOf(0.30f, 0.22f, 0.15f)
@@ -134,7 +134,7 @@ class AuroraVisualizerView(context: Context) : View(context) {
             paint.shader = shader
             paint.strokeWidth = (if (layer == 0) 2.8f else 1.7f) * density
             paint.alpha = if (playing) (190 - layer * 35) else 55
-            paint.setShadowLayer((if (layer == 0) 9f else 5f) * density, 0f, 0f, 0xFF62DDF2.toInt())
+            paint.setShadowLayer((if (layer == 0) 9f else 5f) * density, 0f, 0f, primaryColor)
             canvas.drawPath(path, paint)
             paint.clearShadowLayer()
         }
