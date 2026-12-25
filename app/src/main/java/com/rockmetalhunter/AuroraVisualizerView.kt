@@ -6,30 +6,30 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.os.SystemClock
 import android.view.View
-import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.sin
 
 /**
- * Lightweight Aurora-style animated spectrum for the player.
- * It animates only while playback is active and needs no microphone permission.
+ * Aurora-inspired vertical-line visualizer.
+ * The lines pulse rhythmically while playback is active; no microphone permission is used.
  */
 class AuroraVisualizerView(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val barRect = RectF()
+    private val lineRect = RectF()
     private var playing = false
     private var attached = false
     private val density = resources.displayMetrics.density
+
     private val frame = object : Runnable {
         override fun run() {
             if (!attached || !playing) return
             invalidate()
-            postDelayed(this, 33L)
+            postDelayed(this, 30L)
         }
     }
 
     init {
-        contentDescription = "Aurora animated music visualization"
+        contentDescription = "Animated vertical music visualizer"
         setLayerType(LAYER_TYPE_SOFTWARE, null)
     }
 
@@ -65,43 +65,42 @@ class AuroraVisualizerView(context: Context) : View(context) {
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
 
-        val labelPaint = paint
-        labelPaint.clearShadowLayer()
-        labelPaint.textSize = 8.5f * density
-        labelPaint.letterSpacingCompat()
-        labelPaint.color = 0xFF83DDE8.toInt()
-        labelPaint.alpha = 210
-        canvas.drawText("A U R O R A   •   LIVE VISUALIZER", 2f * density, 10f * density, labelPaint)
-
-        val count =  thirtySix
-        val usableWidth = w - 4f * density
-        val gap = 3f * density
-        val barWidth = ((usableWidth - gap * (count - 1)) / count).coerceAtLeast(1f)
-        val centerY = h * 0.69f
-        val maxHeight = h * 0.47f
-        val phase = if (playing) SystemClock.uptimeMillis() / 185.0 else 0.0
+        val count = 48
+        val side = 3f * density
+        val gap = 2.4f * density
+        val lineWidth = ((w - side * 2f - gap * (count - 1)) / count).coerceAtLeast(1f)
+        val centerY = h * 0.52f
+        val maxHalfHeight = h * 0.43f
+        val now = SystemClock.uptimeMillis().toDouble()
+        // A steady pulse with layered waves gives the lines a musical, beat-like motion.
+        val beatPhase = if (playing) now / 430.0 else 0.0
+        val beat = if (playing) (0.5 + 0.5 * sin(beatPhase * 2.0 * Math.PI)).toFloat() else 0f
+        val smoothPulse = if (playing) (0.28f + 0.72f * beat * beat) else 0.07f
 
         for (i in 0 until count) {
-            val x = 2f * density + i * (barWidth + gap)
-            val envelope = 0.22 + 0.78 * abs(sin((i.toDouble() / count * PI) + phase * 0.10))
-            val waveA = abs(sin(phase * 0.075 + i * 0.47))
-            val waveB = abs(sin(phase * 0.043 - i * 0.23 + 1.2))
-            val movement = if (playing) (0.16 + waveA * 0.57 + waveB * 0.27) else 0.10
-            val barHeight = (maxHeight * envelope * movement).toFloat().coerceAtLeast(2f * density)
-            val top = centerY - barHeight
-            val fraction = i.toFloat() / (count - 1).coerceAtLeast(1)
-            paint.color = blend(0xFF5DE4E4.toInt(), 0xFFB79BFF.toInt(), fraction)
-            paint.alpha = if (playing) 245 else 115
-            paint.setShadowLayer(if (playing) 5f * density else 0f, 0f, 0f, paint.color)
-            barRect.set(x, top, x + barWidth, centerY + 1f * density)
-            canvas.drawRoundRect(barRect, barWidth / 2f, barWidth / 2f, paint)
+            val position = i.toFloat() / (count - 1)
+            val waveOne = abs(sin(beatPhase * 0.72 + i * 0.31)).toFloat()
+            val waveTwo = abs(sin(beatPhase * 0.39 - i * 0.17 + 1.4)).toFloat()
+            val centerEnvelope = 0.35f + 0.65f * abs(sin(position * Math.PI)).toFloat()
+            val heightFactor = if (playing) {
+                (0.12f + smoothPulse * 0.48f + waveOne * 0.25f + waveTwo * 0.15f) * centerEnvelope
+            } else {
+                0.055f + 0.035f * centerEnvelope
+            }
+            val halfHeight = (maxHalfHeight * heightFactor).coerceAtLeast(2f * density)
+            val x = side + i * (lineWidth + gap)
+            val color = blend(0xFF54E6E0.toInt(), 0xFFB58CFF.toInt(), position)
+            paint.color = color
+            paint.alpha = if (playing) 245 else 95
+            paint.setShadowLayer(if (playing) 5f * density else 0f, 0f, 0f, color)
+            lineRect.set(x, centerY - halfHeight, x + lineWidth, centerY + halfHeight)
+            canvas.drawRoundRect(lineRect, lineWidth / 2f, lineWidth / 2f, paint)
             paint.clearShadowLayer()
         }
-
-        paint.alpha = 150
         paint.color = 0xFF5CCDD8.toInt()
+        paint.alpha = if (playing) 105 else 55
         paint.strokeWidth = 1f * density
-        canvas.drawLine(2f * density, centerY + 3f * density, w - 2f * density, centerY + 3f * density, paint)
+        canvas.drawLine(side, centerY, w - side, centerY, paint)
         paint.alpha = 255
     }
 
@@ -113,10 +112,4 @@ class AuroraVisualizerView(context: Context) : View(context) {
         val b = (start and 0xFF) + ((end and 0xFF) - (start and 0xFF)) * t
         return (a.toInt() shl 24) or (r.toInt() shl 16) or (g.toInt() shl 8) or b.toInt()
     }
-
-    private fun Paint.letterSpacingCompat() {
-        // Canvas text spacing is intentionally left at the platform default.
-    }
-
-    private val thirtySix: Int get() = 36
 }
