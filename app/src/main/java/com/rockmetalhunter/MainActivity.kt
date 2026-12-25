@@ -209,9 +209,10 @@ class MainActivity : AppCompatActivity() {
             elevation = 0f
             contentDescription = "Обкладинка альбому"
         }
-        val compactCoverHeight = (resources.configuration.screenHeightDp * 0.38f).toInt().coerceIn(190, 330)
+        val compactCoverHeight = (resources.configuration.screenHeightDp * 0.42f).toInt().coerceIn(210, 350)
         playerPanel.addView(coverImage, LinearLayout.LayoutParams(-1, dp(compactCoverHeight)).apply {
-            leftMargin = -dp(14); rightMargin = -dp(14); bottomMargin = dp(2)
+            // Align artwork exactly with the player panel side guides; no overspill.
+            leftMargin = 0; rightMargin = 0; bottomMargin = dp(2)
         })
         playerTrackTitle = TextView(this).apply {
             text = "Обери трек"
@@ -232,7 +233,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 0, 0, dp(3))
         }
         auroraVisualizer = AuroraVisualizerView(this).apply { setPlaying(false) }
-        playerPanel.addView(auroraVisualizer, LinearLayout.LayoutParams(-1, dp(54)).apply {
+        playerPanel.addView(auroraVisualizer, LinearLayout.LayoutParams(-1, dp(58)).apply {
             leftMargin = dp(18); rightMargin = dp(18); topMargin = dp(2); bottomMargin = dp(2)
         })
         playerPanel.addView(playerTrackTitle)
