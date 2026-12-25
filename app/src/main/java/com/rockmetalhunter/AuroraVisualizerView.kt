@@ -1,36 +1,73 @@
 package com.rockmetalhunter
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import android.graphics.Canvas
 import android.graphics.Paint
-import android.graphics.RectF
-import android.os.SystemClock
+import android.graphics.Path
+import android.graphics.LinearGradient
+import android.graphics.Shader
+import android.media.audiofx.Visualizer
+import android.os.Build
 import android.view.View
-import kotlin.math.abs
+import androidx.core.content.ContextCompat
+import kotlin.math.max
 import kotlin.math.sin
 
-/**
- * Aurora-inspired vertical-line visualizer.
- * The lines pulse rhythmically while playback is active; no microphone permission is used.
- */
+/** Smooth Aurora waveforms driven by the playing audio session. */
 class AuroraVisualizerView(context: Context) : View(context) {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val lineRect = RectF()
+    private val density = resources.displayMetrics.density
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val paths = Array(3) { Path() }
+    private val levels = FloatArray(96) { 0.025f }
+    private var visualizer: Visualizer? = null
     private var playing = false
     private var attached = false
-    private val density = resources.displayMetrics.density
+    private var phase = 0f
 
     private val frame = object : Runnable {
         override fun run() {
             if (!attached || !playing) return
+            phase += 0.045f
             invalidate()
-            postDelayed(this, 30L)
+            postDelayed(this, 25L)
         }
     }
 
     init {
-        contentDescription = "Animated vertical music visualizer"
+        contentDescription = "Aurora audio reactive waves"
         setLayerType(LAYER_TYPE_SOFTWARE, null)
+    }
+
+    fun attachToAudioSession(sessionId: Int) {
+        releaseCapture()
+        if (sessionId <= 0 || ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+        try {
+            visualizer = Visualizer(sessionId).apply {
+                captureSize = Visualizer.getCaptureSizeRange()[1]
+                setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
+                    override fun onWaveFormDataCapture(v: Visualizer, data: ByteArray, samplingRate: Int) {
+                        val count = levels.size
+                        for (i in 0 until count) {
+                            val index = i * data.size / count
+                            val sample = ((data[index].toInt() and 0xFF) - 128) / 128f
+                            val next = (kotlin.math.abs(sample) * 1.8f).coerceIn(0.025f, 1f)
+                            levels[i] = levels[i] * 0.48f + next * 0.52f
+                        }
+                        postInvalidate()
+                    }
+                    override fun onFftDataCapture(v: Visualizer, data: ByteArray, samplingRate: Int) = Unit
+                }, Visualizer.getMaxCaptureRate() / 2, true, false)
+                enabled = true
+            }
+        } catch (_: Exception) {
+            releaseCapture()
+        }
     }
 
     fun setPlaying(value: Boolean) {
@@ -44,7 +81,14 @@ class AuroraVisualizerView(context: Context) : View(context) {
     fun stopAnimation() {
         playing = false
         removeCallbacks(frame)
+        releaseCapture()
         invalidate()
+    }
+
+    private fun releaseCapture() {
+        try { visualizer?.enabled = false } catch (_: Exception) {}
+        try { visualizer?.release() } catch (_: Exception) {}
+        visualizer = null
     }
 
     override fun onAttachedToWindow() {
@@ -56,6 +100,7 @@ class AuroraVisualizerView(context: Context) : View(context) {
     override fun onDetachedFromWindow() {
         attached = false
         removeCallbacks(frame)
+        releaseCapture()
         super.onDetachedFromWindow()
     }
 
@@ -64,52 +109,36 @@ class AuroraVisualizerView(context: Context) : View(context) {
         val w = width.toFloat()
         val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-
-        val count = 48
-        val side = 3f * density
-        val gap = 2.4f * density
-        val lineWidth = ((w - side * 2f - gap * (count - 1)) / count).coerceAtLeast(1f)
-        val centerY = h * 0.52f
-        val maxHalfHeight = h * 0.43f
-        val now = SystemClock.uptimeMillis().toDouble()
-        // A steady pulse with layered waves gives the lines a musical, beat-like motion.
-        val beatPhase = if (playing) now / 430.0 else 0.0
-        val beat = if (playing) (0.5 + 0.5 * sin(beatPhase * 2.0 * Math.PI)).toFloat() else 0f
-        val smoothPulse = if (playing) (0.28f + 0.72f * beat * beat) else 0.07f
-
-        for (i in 0 until count) {
-            val position = i.toFloat() / (count - 1)
-            val waveOne = abs(sin(beatPhase * 0.72 + i * 0.31)).toFloat()
-            val waveTwo = abs(sin(beatPhase * 0.39 - i * 0.17 + 1.4)).toFloat()
-            val centerEnvelope = 0.35f + 0.65f * abs(sin(position * Math.PI)).toFloat()
-            val heightFactor = if (playing) {
-                (0.12f + smoothPulse * 0.48f + waveOne * 0.25f + waveTwo * 0.15f) * centerEnvelope
-            } else {
-                0.055f + 0.035f * centerEnvelope
+        val colors = intArrayOf(0x0054E6E0, 0xFF54E6E0.toInt(), 0xFF648BFF.toInt(), 0x00B58CFF)
+        val shader = LinearGradient(0f, 0f, w, 0f, colors, null, Shader.TileMode.CLAMP)
+        val center = h * 0.5f
+        val amplitudes = floatArrayOf(0.30f, 0.22f, 0.15f)
+        val offsets = floatArrayOf(0f, 1.7f, 3.2f)
+        for (layer in 0..2) {
+            val path = paths[layer]
+            path.reset()
+            val step = 3f * density
+            var x = 0f
+            while (x <= w + step) {
+                val position = (x / w).coerceIn(0f, 1f)
+                val index = (position * (levels.size - 1)).toInt().coerceIn(0, levels.lastIndex)
+                val audio = if (playing) levels[index] else 0.025f
+                val envelope = 0.35f + 0.65f * sin(position * Math.PI).toFloat()
+                val wave = sin(position * 10.5 + phase + offsets[layer]).toFloat()
+                val detail = sin(position * 23.0 - phase * 1.4 + offsets[layer]).toFloat()
+                val y = center + (wave * audio * amplitudes[layer] * h * envelope) +
+                    (detail * audio * 0.10f * h * envelope)
+                if (x == 0f) path.moveTo(x, y) else path.lineTo(x, y)
+                x += step
             }
-            val halfHeight = (maxHalfHeight * heightFactor).coerceAtLeast(2f * density)
-            val x = side + i * (lineWidth + gap)
-            val color = blend(0xFF54E6E0.toInt(), 0xFFB58CFF.toInt(), position)
-            paint.color = color
-            paint.alpha = if (playing) 245 else 95
-            paint.setShadowLayer(if (playing) 5f * density else 0f, 0f, 0f, color)
-            lineRect.set(x, centerY - halfHeight, x + lineWidth, centerY + halfHeight)
-            canvas.drawRoundRect(lineRect, lineWidth / 2f, lineWidth / 2f, paint)
+            paint.shader = shader
+            paint.strokeWidth = (if (layer == 0) 2.8f else 1.7f) * density
+            paint.alpha = if (playing) (190 - layer * 35) else 55
+            paint.setShadowLayer((if (layer == 0) 9f else 5f) * density, 0f, 0f, 0xFF62DDF2.toInt())
+            canvas.drawPath(path, paint)
             paint.clearShadowLayer()
         }
-        paint.color = 0xFF5CCDD8.toInt()
-        paint.alpha = if (playing) 105 else 55
-        paint.strokeWidth = 1f * density
-        canvas.drawLine(side, centerY, w - side, centerY, paint)
+        paint.shader = null
         paint.alpha = 255
-    }
-
-    private fun blend(start: Int, end: Int, amount: Float): Int {
-        val t = amount.coerceIn(0f, 1f)
-        val a = ((start ushr 24) and 0xFF) + (((end ushr 24) and 0xFF) - ((start ushr 24) and 0xFF)) * t
-        val r = ((start ushr 16) and 0xFF) + (((end ushr 16) and 0xFF) - ((start ushr 16) and 0xFF)) * t
-        val g = ((start ushr 8) and 0xFF) + (((end ushr 8) and 0xFF) - ((start ushr 8) and 0xFF)) * t
-        val b = (start and 0xFF) + ((end and 0xFF) - (start and 0xFF)) * t
-        return (a.toInt() shl 24) or (r.toInt() shl 16) or (g.toInt() shl 8) or b.toInt()
     }
 }
