@@ -209,7 +209,7 @@ class MainActivity : AppCompatActivity() {
         })
         val note = TextView(this).apply { text = "Короткие превью из каталога Apple. Полные треки и офлайн-загрузка требуют легальных музыкальных источников."; setTextColor(0xFFAAAAAA.toInt()); textSize = 12f; setPadding(0, 8, 0, 12) }
         root.addView(note)
-        val pageScroll = ScrollView(this).apply { fillViewport = true }
+        val pageScroll = ScrollView(this).apply { setFillViewport(true) }
         pageScroll.addView(root)
         setContentView(pageScroll)
         val progressTask = object : Runnable {
