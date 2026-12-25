@@ -1067,9 +1067,10 @@ class MainActivity : AppCompatActivity() {
                     val encoded = URLEncoder.encode(mbQuery, "UTF-8")
                     val mbJson = getJson("https://musicbrainz.org/ws/2/recording/?query=$encoded&fmt=json&inc=releases&limit=10")
                     val recordings = mbJson.optJSONArray("recordings") ?: org.json.JSONArray()
-                    for (i in 0 until recordings.length() && artwork.isBlank()) {
+                    for (i in 0 until recordings.length()) {
+                        if (artwork.isNotBlank()) break
                         val recording = recordings.optJSONObject(i) ?: continue
-                            val releaseList = recording.optJSONArray("releases") ?: continue
+                        val releaseList = recording.optJSONArray("releases") ?: continue
                         for (j in 0 until releaseList.length()) {
                             val release = releaseList.optJSONObject(j) ?: continue
                             val releaseArtist = release.optJSONArray("artist-credit")
