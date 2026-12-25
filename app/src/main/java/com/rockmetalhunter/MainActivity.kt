@@ -106,15 +106,7 @@ class MainActivity : AppCompatActivity() {
         mainPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(6), dp(14), dp(6)); setBackgroundColor(0xFF080D18.toInt()) }
         appTitle = TextView(this).apply { text = "ROCK  METAL HUNTER"; textSize = 18f; typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD); setTextColor(0xFF83E9F2.toInt()); gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(4)) }
         mainPage.addView(appTitle)
-        status = TextView(this).apply { text = "Обери жанр і шукай музику"; setTextColor(0xFF9CB6C8.toInt()); textSize = 11f; maxLines = 1; setPadding(0, 0, 0, dp(2)) }
-        mainPage.addView(status)
-        val genreScroll = HorizontalScrollView(this)
-        val genreRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        genres.forEach { genre ->
-            val b = Button(this).apply { text = genreLabels[genre] ?: genre; contentDescription = genre;  textSize = 10f; isAllCaps = false; minHeight = dp(34); minWidth = 0; setPadding(dp(5), 0, dp(5), 0); setOnClickListener { selectedGenre = genre; showingFavorites = false; showingHistory = false; search(genre) } }
-            genreRow.addView(b)
-        }
-        genreScroll.addView(genreRow); mainPage.addView(genreScroll)
+        status = TextView(this).apply { text = ""; visibility = View.GONE; setTextColor(0xFF9CB6C8.toInt()); textSize = 11f; maxLines = 1; setPadding(0, 0, 0, dp(2)) }
         searchInput = EditText(this).apply {
             hint = "Назва гурту або пісні"
             setHintTextColor(0xFFAAAAAA.toInt())
@@ -178,7 +170,7 @@ class MainActivity : AppCompatActivity() {
             elevation = dp(5).toFloat()
             contentDescription = "Обкладинка альбому"
         }
-        val compactCoverHeight = (resources.configuration.screenHeightDp * 0.32f).toInt().coerceIn(190, 280)
+        val compactCoverHeight = (resources.configuration.screenHeightDp * 0.40f).toInt().coerceIn(230, 340)
         playerPanel.addView(coverImage, LinearLayout.LayoutParams(-1, dp(compactCoverHeight)).apply {
             leftMargin = 0; rightMargin = 0; bottomMargin = dp(4)
         })
