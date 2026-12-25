@@ -4,6 +4,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.graphics.BitmapFactory
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.view.Gravity
 import android.widget.*
@@ -101,7 +102,7 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(14, 14, 14, 14)
-            setBackgroundColor(0xFF1C1C1C.toInt())
+            background = roundedBackground(0xFF1C1C1C.toInt(), 0xFF4A241B.toInt())
         }
         coverImage = ImageView(this).apply {
             setBackgroundColor(0xFF292929.toInt())
@@ -300,6 +301,14 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+
+    private fun roundedBackground(color: Int, stroke: Int = 0xFF383838.toInt()): GradientDrawable {
+        return GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(14).toFloat()
+            setStroke(dp(1), stroke)
+        }
+    }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
@@ -555,14 +564,36 @@ class MainActivity : AppCompatActivity() {
     private fun renderTracks(tracks: List<Track>) {
         results.removeAllViews()
         tracks.forEach { track ->
-            val row = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(8, 10, 8, 10) }
-            val label = TextView(this).apply { text = track.name + "\n" + track.artist; textSize = 16f; setTextColor(0xFFFFFFFF.toInt()) }
-            val buttons = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(14), dp(12), dp(14), dp(10))
+                background = roundedBackground(0xFF1B1B1B.toInt())
+            }
+            val label = TextView(this).apply {
+                text = track.name
+                textSize = 17f
+                maxLines = 2
+                setTextColor(0xFFFF7043.toInt())
+            }
+            val artist = TextView(this).apply {
+                text = track.artist
+                textSize = 13f
+                maxLines = 1
+                setTextColor(0xFFBDBDBD.toInt())
+                setPadding(0, dp(3), 0, dp(8))
+            }
+            val buttons = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+            }
             val play = Button(this).apply {
-                text = "▶ Слушать"; isAllCaps = false
+                text = "▶ Слушать"
+                isAllCaps = false
                 setOnClickListener {
                     val p = controller
-                    if (p == null) { status.text = "Плеер подключается, попробуй ещё раз"; return@setOnClickListener }
+                    if (p == null) {
+                        status.text = "Плеер подключается, попробуй ещё раз"
+                        return@setOnClickListener
+                    }
                     try {
                         status.text = "Подключаю аудио…"
                         playbackQueue = tracks.toList()
@@ -590,7 +621,9 @@ class MainActivity : AppCompatActivity() {
             }
             val favorite = Button(this).apply {
                 isAllCaps = false
-                fun refreshLabel() { text = if (favorites.containsKey(track.id)) "★ В избранном" else "☆ В избранное" }
+                fun refreshLabel() {
+                    text = if (favorites.containsKey(track.id)) "★ В избранном" else "☆ В избранное"
+                }
                 refreshLabel()
                 setOnClickListener {
                     if (favorites.containsKey(track.id)) favorites.remove(track.id) else favorites[track.id] = track
@@ -602,7 +635,13 @@ class MainActivity : AppCompatActivity() {
             }
             buttons.addView(play, LinearLayout.LayoutParams(0, -2, 1f))
             buttons.addView(favorite, LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(label); row.addView(buttons); results.addView(row)
+            row.addView(label)
+            row.addView(artist)
+            row.addView(buttons)
+            val params = LinearLayout.LayoutParams(-1, -2).apply {
+                bottomMargin = dp(9)
+            }
+            results.addView(row, params)
         }
     }
 
