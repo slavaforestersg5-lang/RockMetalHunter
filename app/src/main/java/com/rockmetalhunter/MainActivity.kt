@@ -1063,14 +1063,13 @@ class MainActivity : AppCompatActivity() {
 
                 // 2. MusicBrainz + Cover Art Archive: works when iTunes has no listing.
                 if (artwork.isBlank() && artist.isNotBlank() && title.isNotBlank()) {
-                    val mbQuery = "recording:\\"$title\\" AND artist:\\"$artist\\""
+                    val mbQuery = "recording:\"$title\" AND artist:\"$artist\""
                     val encoded = URLEncoder.encode(mbQuery, "UTF-8")
                     val mbJson = getJson("https://musicbrainz.org/ws/2/recording/?query=$encoded&fmt=json&inc=releases&limit=10")
                     val recordings = mbJson.optJSONArray("recordings") ?: org.json.JSONArray()
                     for (i in 0 until recordings.length() && artwork.isBlank()) {
                         val recording = recordings.optJSONObject(i) ?: continue
-                        val recordingArtist = recording.optJSONArray("artist-credit")
-                        val releaseList = recording.optJSONArray("releases") ?: continue
+                            val releaseList = recording.optJSONArray("releases") ?: continue
                         for (j in 0 until releaseList.length()) {
                             val release = releaseList.optJSONObject(j) ?: continue
                             val releaseArtist = release.optJSONArray("artist-credit")
