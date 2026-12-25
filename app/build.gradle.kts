@@ -10,8 +10,8 @@ android {
         applicationId = "com.rockmetalhunter"
         minSdk = 26
         targetSdk = 35
-        versionCode = 23
-        versionName = "1.2.1"
+        versionCode = 24
+        versionName = "1.2.2"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
