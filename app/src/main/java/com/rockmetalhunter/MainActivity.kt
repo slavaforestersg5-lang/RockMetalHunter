@@ -99,6 +99,7 @@ class MainActivity : AppCompatActivity() {
         val screenWidthDp = resources.displayMetrics.widthPixels / density
         val screenHeightDp = resources.configuration.screenHeightDp.toFloat()
         uiScale = minOf(screenWidthDp / 393f, screenHeightDp / 780f).coerceIn(0.78f, 1.08f)
+        selectedSkin = getSharedPreferences("rockmetal", MODE_PRIVATE).getInt("player_skin", 4).coerceIn(0, skins.lastIndex)
         loadFavorites()
         loadHistory()
         loadLocalLibrary()
