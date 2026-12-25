@@ -201,7 +201,6 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(8), dp(3), dp(8), dp(3))
         }
         playerPanel.addView(audioInfoTicker, LinearLayout.LayoutParams(-1, dp(30)))
-        playerPanel.addView(audioInfoTicker, LinearLayout.LayoutParams(-1, dp(30)))
         coverImage = ImageView(this).apply {
             background = roundedBackground(0xFF132638.toInt(), 0xFF4B9AAE.toInt()).apply { cornerRadius = dp(20).toFloat() }
             clipToOutline = true
