@@ -435,8 +435,17 @@ class MainActivity : AppCompatActivity() {
                     instanceFollowRedirects = true
                 }
                 val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) }
-                runOnUiThread {
-                    if (requestId == coverRequestId && bitmap != null) coverImage.setImageBitmap(bitmap)
+                if (bitmap != null) {
+                    val bytes = java.io.ByteArrayOutputStream().use { output ->
+                        bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, output)
+                        output.toByteArray()
+                    }
+                    runOnUiThread {
+                        if (requestId == coverRequestId) {
+                            coverImage.setImageBitmap(bitmap)
+                            publishArtworkToMediaSession(imageUrl, bytes)
+                        }
+                    }
                 }
             } catch (_: Exception) {
                 runOnUiThread {
@@ -445,6 +454,23 @@ class MainActivity : AppCompatActivity() {
             } finally {
                 connection?.disconnect()
             }
+        }
+    }
+
+    private fun publishArtworkToMediaSession(imageUrl: String, artworkBytes: ByteArray) {
+        val p = controller ?: return
+        val index = p.currentMediaItemIndex
+        val current = p.currentMediaItem ?: return
+        val oldMetadata = current.mediaMetadata
+        if (oldMetadata.artworkData != null && oldMetadata.artworkUri?.toString() == imageUrl) return
+        val metadata = oldMetadata.buildUpon()
+            .setArtworkUri(Uri.parse(imageUrl))
+            .setArtworkData(artworkBytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+            .build()
+        val updated = current.buildUpon().setMediaMetadata(metadata).build()
+        try {
+            p.replaceMediaItem(index, updated)
+        } catch (_: Exception) {
         }
     }
 
