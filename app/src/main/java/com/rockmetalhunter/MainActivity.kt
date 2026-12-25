@@ -1,5 +1,7 @@
 package com.rockmetalhunter
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -370,6 +372,11 @@ class MainActivity : AppCompatActivity() {
         controllerFuture?.addListener({
             try {
                 controller = controllerFuture?.get()
+                if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                    auroraVisualizer.attachToAudioSession(MusicService.currentAudioSessionId)
+                } else {
+                    requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 731)
+                }
                 updateShuffleButton(controller?.shuffleModeEnabled == true)
                 updateRepeatButton(controller?.repeatMode ?: Player.REPEAT_MODE_OFF)
                 controller?.addListener(object : Player.Listener {
@@ -1533,6 +1540,13 @@ class MainActivity : AppCompatActivity() {
             array.put(JSONObject().put("id", track.id).put("name", track.name).put("artist", track.artist).put("preview", track.preview).put("artwork", track.artwork))
         }
         getSharedPreferences("rockmetal", MODE_PRIVATE).edit().putString("favorites", array.toString()).apply()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 731 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
+            if (::auroraVisualizer.isInitialized) auroraVisualizer.attachToAudioSession(MusicService.currentAudioSessionId)
+        }
     }
 
     override fun onDestroy() {
