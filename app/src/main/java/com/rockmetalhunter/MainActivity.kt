@@ -1091,7 +1091,10 @@ class MainActivity : AppCompatActivity() {
             val array = JSONArray(getSharedPreferences("rockmetal", MODE_PRIVATE).getString("local_library", "[]"))
             for (i in 0 until array.length()) {
                 val item = array.getJSONObject(i)
-                val track = Track(item.getString("id"), item.getString("name"), item.getString("artist"), item.getString("preview"), item.optString("artwork", ""), item.optString("album", ""))
+                val saved = Track(item.getString("id"), item.getString("name"), item.getString("artist"), item.getString("preview"), item.optString("artwork", ""), item.optString("album", ""))
+                val track = if (saved.id.startsWith("local:") && (saved.artist == "Моя музика" || saved.artist.isBlank())) {
+                    try { readLocalTrack(Uri.parse(saved.preview), saved.name) } catch (_: Exception) { saved }
+                } else saved
                 localLibrary[track.id] = track
             }
         } catch (_: Exception) { localLibrary.clear() }
