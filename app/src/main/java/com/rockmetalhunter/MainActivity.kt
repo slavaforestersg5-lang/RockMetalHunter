@@ -1006,52 +1006,84 @@ class MainActivity : AppCompatActivity() {
         coverImage.setImageResource(android.R.drawable.ic_media_play)
         thumbnailExecutor.execute {
             try {
-                val terms = listOf(
-                    listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" "),
-                    listOf(track.artist, track.name).filter { it.isNotBlank() }.joinToString(" ")
-                ).filter { it.isNotBlank() }.distinct()
                 var artwork = ""
-                for (term in terms) {
+                val artist = track.artist.trim()
+                val title = track.name.trim()
+                val queries = listOf(
+                    Pair(listOf(artist, title).filter { it.isNotBlank() }.joinToString(" "), "song"),
+                    Pair(listOf(artist, track.album).filter { it.isNotBlank() }.joinToString(" "), "album"),
+                    Pair(artist, "album")
+                ).filter { it.first.isNotBlank() }.distinct()
+
+                for ((term, entity) in queries) {
                     val encoded = URLEncoder.encode(term, "UTF-8")
-                    val url = if (track.album.isNotBlank()) {
-                        "https://itunes.apple.com/search?term=$encoded&entity=album&limit=20"
-                    } else {
-                        "https://itunes.apple.com/search?term=$encoded&entity=song&limit=20"
-                    }
+                    val url = "https://itunes.apple.com/search?term=$encoded&entity=$entity&limit=50"
                     val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 10000; readTimeout = 10000; requestMethod = "GET"
+                        connectTimeout = 12000
+                        readTimeout = 12000
+                        requestMethod = "GET"
+                        setRequestProperty("User-Agent", "RockMetalHunter/1.2.9")
                     }
                     val body = connection.inputStream.bufferedReader().use { it.readText() }
                     connection.disconnect()
                     val items = JSONObject(body).getJSONArray("results")
+
+                    var bestUrl = ""
+                    var bestScore = -1
                     for (i in 0 until items.length()) {
                         val item = items.getJSONObject(i)
-                        val foundArtist = item.optString("artistName", "")
-                        val foundAlbum = item.optString("collectionName", "")
-                        val artistMatches = track.artist.equals("Невідомий виконавець", true) ||
-                            foundArtist.contains(track.artist, true) || track.artist.contains(foundArtist, true)
-                        val albumMatches = track.album.isBlank() || foundAlbum.equals(track.album, true) ||
-                            foundAlbum.contains(track.album, true) || track.album.contains(foundAlbum, true)
-                        if (artistMatches && albumMatches) {
-                            artwork = item.optString("artworkUrl100", "")
-                            if (artwork.isNotBlank()) break
+                        val foundArtist = item.optString("artistName", "").trim()
+                        val foundTitle = if (entity == "song") item.optString("trackName", "").trim() else ""
+                        val foundAlbum = item.optString("collectionName", "").trim()
+                        val imageUrl = item.optString("artworkUrl100", "")
+                        if (imageUrl.isBlank()) continue
+
+                        val artistMatch = artist.isBlank() ||
+                            foundArtist.equals(artist, true) ||
+                            foundArtist.contains(artist, true) ||
+                            artist.contains(foundArtist, true)
+                        if (!artistMatch) continue
+
+                        var score = 1
+                        if (foundArtist.equals(artist, true)) score += 5
+                        if (entity == "song" && foundTitle.equals(title, true)) score += 10
+                        if (entity == "song" && (foundTitle.contains(title, true) || title.contains(foundTitle, true))) score += 5
+                        if (track.album.isNotBlank() && foundAlbum.equals(track.album, true)) score += 8
+                        if (track.album.isNotBlank() && foundAlbum.contains(track.album, true)) score += 4
+                        if (score > bestScore) {
+                            bestScore = score
+                            bestUrl = imageUrl
                         }
                     }
-                    if (artwork.isBlank() && items.length() > 0 && track.album.isBlank()) {
-                        artwork = items.getJSONObject(0).optString("artworkUrl100", "")
+                    if (bestUrl.isNotBlank()) {
+                        artwork = bestUrl
+                        break
                     }
-                    if (artwork.isNotBlank()) break
                 }
+
                 if (artwork.isNotBlank()) {
-                    val finalArtwork = artwork.replace("100x100bb", "600x600bb")
+                    val finalArtwork = artwork
+                        .replace("100x100bb", "600x600bb")
+                        .replace("100x100", "600x600")
                     runOnUiThread {
                         if (requestId == coverRequestId) loadCover(finalArtwork)
                         localLibrary[track.id] = track.copy(artwork = finalArtwork)
                         saveLocalLibrary()
                     }
+                } else {
+                    runOnUiThread {
+                        if (requestId == coverRequestId) {
+                            status.text = "Обкладинку не знайдено для: " + track.artist + " — " + track.name
+                        }
+                    }
                 }
-            } catch (_: Exception) {
-                runOnUiThread { if (requestId == coverRequestId) coverImage.setImageResource(android.R.drawable.ic_media_play) }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    if (requestId == coverRequestId) {
+                        coverImage.setImageResource(android.R.drawable.ic_media_play)
+                        status.text = "Не вдалося завантажити обкладинку. Перевір інтернет."
+                    }
+                }
             }
         }
     }
