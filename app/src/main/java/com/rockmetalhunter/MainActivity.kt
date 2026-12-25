@@ -6,6 +6,7 @@ import android.os.Looper
 import android.graphics.BitmapFactory
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
+import android.provider.OpenableColumns
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -62,6 +63,8 @@ class MainActivity : AppCompatActivity() {
     private var playbackQueue = emptyList<Track>()
     private val favorites = LinkedHashMap<String, Track>()
     private val history = LinkedHashMap<String, Track>()
+    private val localLibrary = LinkedHashMap<String, Track>()
+    private val AUDIO_PICK_REQUEST = 4102
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -71,6 +74,7 @@ class MainActivity : AppCompatActivity() {
         uiScale = minOf(screenWidthDp / 393f, screenHeightDp / 780f).coerceIn(0.78f, 1.08f)
         loadFavorites()
         loadHistory()
+        loadLocalLibrary()
         val mainPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(6), dp(14), dp(6)); setBackgroundColor(0xFF101010.toInt()) }
         val title = TextView(this).apply { text = "ROCK  METAL HUNTER"; textSize = 21f; typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(0xFFFF5722.toInt()); gravity = Gravity.CENTER; setPadding(0, dp(2), 0, dp(4)) }
         mainPage.addView(title)
@@ -111,6 +115,7 @@ class MainActivity : AppCompatActivity() {
         utilityActions.addView(Button(this).apply { text = "◷ ІСТОРІЯ"; textSize = 9f; isAllCaps = false; minHeight = dp(34); setPadding(0, 0, 0, 0); setOnClickListener { showingFavorites = false; showingHistory = true; renderHistory(); horizontalPages.post { horizontalPages.smoothScrollTo(horizontalPages.width, 0) } } }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { rightMargin = dp(3) })
         utilityActions.addView(Button(this).apply { text = "ЕКВАЛАЙЗЕР"; textSize = 9f; isAllCaps = false; minHeight = dp(34); setPadding(0, 0, 0, 0); setOnClickListener { showEqualizerDialog() } }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { leftMargin = dp(3); rightMargin = dp(3) })
         utilityActions.addView(Button(this).apply { text = "ТАЙМЕР"; textSize = 9f; isAllCaps = false; minHeight = dp(34); setPadding(0, 0, 0, 0); setOnClickListener { showSleepTimerDialog() } }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { leftMargin = dp(3) })
+        utilityActions.addView(Button(this).apply { text = "МОЯ МУЗИКА"; textSize = 8f; isAllCaps = false; minHeight = dp(34); setPadding(0, 0, 0, 0); setOnClickListener { showLocalLibrary() } }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { leftMargin = dp(3) })
         mainPage.addView(utilityActions)
         nowPlaying = TextView(this).apply {
             text = "Зараз грає: нічого не вибрано"
@@ -935,6 +940,94 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("ГОТОВО", null)
             .setNeutralButton("ВИМКНУТИ") { _, _ -> sendEqualizerCommand(MusicService.ACTION_EQ_DISABLE) }
             .show()
+    }
+
+    private fun openAudioPicker() {
+        val intent = android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(android.content.Intent.CATEGORY_OPENABLE)
+            type = "audio/*"
+            putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE, true)
+        }
+        try { startActivityForResult(intent, AUDIO_PICK_REQUEST) }
+        catch (_: Exception) { Toast.makeText(this, "Не вдалося відкрити вибір файлів", Toast.LENGTH_SHORT).show() }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != AUDIO_PICK_REQUEST || resultCode != RESULT_OK || data == null) return
+        val uris = LinkedHashSet<Uri>()
+        data.data?.let { uris.add(it) }
+        data.clipData?.let { clip -> for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri) }
+        var added = 0
+        uris.forEach { uri ->
+            try {
+                val flags = data.flags and (android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                contentResolver.takePersistableUriPermission(uri, flags and android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            } catch (_: Exception) { }
+            val key = "local:$uri"
+            if (!localLibrary.containsKey(key)) {
+                var displayName = "Аудіофайл"
+                try {
+                    contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                        if (cursor.moveToFirst()) displayName = cursor.getString(0) ?: displayName
+                    }
+                } catch (_: Exception) { }
+                val title = displayName.substringBeforeLast('.', displayName).ifBlank { displayName }
+                localLibrary[key] = Track(key, title, "Моя музика", uri.toString(), "")
+                added++
+            }
+        }
+        saveLocalLibrary()
+        status.text = "Додано файлів: $added"
+        showLocalLibrary()
+    }
+
+    private fun loadLocalLibrary() {
+        try {
+            val array = JSONArray(getSharedPreferences("rockmetal", MODE_PRIVATE).getString("local_library", "[]"))
+            for (i in 0 until array.length()) {
+                val item = array.getJSONObject(i)
+                val track = Track(item.getString("id"), item.getString("name"), item.getString("artist"), item.getString("preview"), item.optString("artwork", ""))
+                localLibrary[track.id] = track
+            }
+        } catch (_: Exception) { localLibrary.clear() }
+    }
+
+    private fun saveLocalLibrary() {
+        val array = JSONArray()
+        localLibrary.values.forEach { track ->
+            array.put(JSONObject().put("id", track.id).put("name", track.name).put("artist", track.artist).put("preview", track.preview).put("artwork", track.artwork))
+        }
+        getSharedPreferences("rockmetal", MODE_PRIVATE).edit().putString("local_library", array.toString()).apply()
+    }
+
+    private fun showLocalLibrary() {
+        showingFavorites = false
+        showingHistory = false
+        val tracks = localLibrary.values.toList()
+        status.text = "Моя музика: ${tracks.size} файлів"
+        results.removeAllViews()
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        actions.addView(Button(this).apply {
+            text = "＋ ДОДАТИ МУЗИКУ"; isAllCaps = false
+            setOnClickListener { openAudioPicker() }
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        actions.addView(Button(this).apply {
+            text = "ОЧИСТИТИ"; isAllCaps = false
+            setOnClickListener {
+                localLibrary.clear()
+                saveLocalLibrary()
+                showLocalLibrary()
+            }
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        results.addView(actions)
+        if (tracks.isNotEmpty()) renderTracks(tracks) else {
+            results.addView(TextView(this).apply {
+                text = "Тут з’являться вибрані аудіофайли з телефона. Натисни «Додати музику»."
+                setTextColor(0xFFE0E0E0.toInt()); textSize = 14f; setPadding(dp(8), dp(16), dp(8), dp(16))
+            })
+        }
+        horizontalPages.post { horizontalPages.smoothScrollTo(horizontalPages.width, 0) }
     }
 
     private fun addToHistory(track: Track) {
