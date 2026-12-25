@@ -7,6 +7,7 @@ import android.graphics.BitmapFactory
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.view.Gravity
+import android.view.ViewGroup
 import android.widget.*
 import android.app.AlertDialog
 import android.app.Dialog
@@ -234,7 +235,7 @@ class MainActivity : AppCompatActivity() {
         val pageWidth = resources.displayMetrics.widthPixels
         pages.addView(mainScroll, LinearLayout.LayoutParams(pageWidth, -1))
         pages.addView(tracksScroll, LinearLayout.LayoutParams(pageWidth, -1))
-        horizontalPages.addView(pages, HorizontalScrollView.LayoutParams(-2, -1))
+        horizontalPages.addView(pages, ViewGroup.LayoutParams(-2, -1))
         setContentView(horizontalPages)
         horizontalPages.post { horizontalPages.scrollTo(0, 0) }
         val progressTask = object : Runnable {
