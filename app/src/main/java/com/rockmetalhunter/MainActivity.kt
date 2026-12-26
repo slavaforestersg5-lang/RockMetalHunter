@@ -90,6 +90,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var playerArtist: TextView
     private lateinit var audioInfoTicker: TextView
     private lateinit var progressBar: SeekBar
+    private var playbackTimeRow: LinearLayout? = null
     private lateinit var timeLabel: TextView
     private lateinit var endTimeLabel: TextView
     private lateinit var auroraVisualizer: AuroraVisualizerView
@@ -409,6 +410,7 @@ class MainActivity : AppCompatActivity() {
         }
         val controlsSpacer = View(this).apply { minimumHeight = dp(8) }
         playerPanel.addView(controlsSpacer, LinearLayout.LayoutParams(-1, 0, 1f))
+        playbackTimeRow = timeRow
         playerPanel.addView(timeRow, LinearLayout.LayoutParams(-1, dp(32)).apply {
             leftMargin = dp(10); rightMargin = dp(10)
         })
@@ -698,7 +700,8 @@ class MainActivity : AppCompatActivity() {
         progressTask = object : Runnable {
             override fun run() {
                 val p = controller
-                if (p != null && p.duration > 0) {
+                updatePlaybackTimeVisibility(p)
+                if (p != null && p.duration > 0 && !isRadioItem(p.currentMediaItem)) {
                     val duration = p.duration
                     val position = p.currentPosition.coerceAtLeast(0L)
                     if (!userSeeking) progressBar.progress = ((position.toDouble() / duration.toDouble()) * 1000).toInt().coerceIn(0, 1000)
@@ -733,6 +736,7 @@ class MainActivity : AppCompatActivity() {
                         Toast.makeText(this@MainActivity, "Не вдалося запустити відтворення", Toast.LENGTH_LONG).show()
                     }
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                        updatePlaybackTimeVisibility(controller)
                         val title = mediaItem?.mediaMetadata?.title?.toString() ?: "невідомий трек"
                         val artist = mediaItem?.mediaMetadata?.artist?.toString() ?: ""
                         nowPlaying.text = "ЗАРАЗ ГРАЄ"
@@ -2436,6 +2440,20 @@ class MainActivity : AppCompatActivity() {
             }
         }.start()
         navigationScrim?.animate()?.alpha(0f)?.setDuration(180L)?.start()
+    }
+
+    private fun isRadioItem(item: MediaItem?): Boolean =
+        item?.mediaId?.startsWith("radio:") == true
+
+    private fun updatePlaybackTimeVisibility(player: Player?) {
+        val isRadio = isRadioItem(player?.currentMediaItem)
+        playbackTimeRow?.visibility = if (isRadio) View.GONE else View.VISIBLE
+        if (isRadio) {
+            userSeeking = false
+            if (::progressBar.isInitialized) progressBar.progress = 0
+            if (::timeLabel.isInitialized) timeLabel.text = "LIVE"
+            if (::endTimeLabel.isInitialized) endTimeLabel.text = ""
+        }
     }
 
     private fun playRadioStation(station: RadioStation) {
