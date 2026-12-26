@@ -125,7 +125,6 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { showSkinPicker() }
             contentDescription = "Вибір оформлення плеєра"
         }
-        header.addView(skinButton, LinearLayout.LayoutParams(dp(48), dp(42)))
         appTitle = TextView(this).apply {
             text = "ROCK  METAL HUNTER"
             textSize = 18f
