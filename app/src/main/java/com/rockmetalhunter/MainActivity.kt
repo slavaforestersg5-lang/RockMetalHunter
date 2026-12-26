@@ -98,6 +98,7 @@ class MainActivity : AppCompatActivity() {
     private var userSeeking = false
     private var coverGestureVolumeRemainder = 0f
     private var coverRequestId = 0L
+    private var lastPlaybackSaveAt = 0L
     // Bounded decoded-artwork cache shared by the player and list thumbnails.
     private val coverMemoryCache = object : LruCache<String, android.graphics.Bitmap>(4 * 1024 * 1024) {
         override fun sizeOf(key: String, value: android.graphics.Bitmap): Int = value.byteCount
@@ -699,6 +700,17 @@ class MainActivity : AppCompatActivity() {
                     if (!userSeeking) progressBar.progress = ((position.toDouble() / duration.toDouble()) * 1000).toInt().coerceIn(0, 1000)
                     timeLabel.text = formatTime(position)
                     endTimeLabel.text = formatTime(duration)
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (now - lastPlaybackSaveAt >= 5000L) {
+                        saveLastPlayback(p)
+                        lastPlaybackSaveAt = now
+                    }
+                }
+                    val duration = p.duration
+                    val position = p.currentPosition.coerceAtLeast(0L)
+                    if (!userSeeking) progressBar.progress = ((position.toDouble() / duration.toDouble()) * 1000).toInt().coerceIn(0, 1000)
+                    timeLabel.text = formatTime(position)
+                    endTimeLabel.text = formatTime(duration)
                 }
                 progressHandler.postDelayed(this, 500)
             }
@@ -716,6 +728,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 updateShuffleButton(controller?.shuffleModeEnabled == true)
                 updateRepeatButton(controller?.repeatMode ?: Player.REPEAT_MODE_OFF)
+                restoreLastPlayback(controller)
                 controller?.addListener(object : Player.Listener {
                     override fun onPlayerError(error: PlaybackException) {
                         status.text = "Помилка відтворення: " + (error.localizedMessage ?: "не вдалося відтворити трек")
@@ -737,7 +750,10 @@ class MainActivity : AppCompatActivity() {
                                 ?: Track(id, title, artist, item.localConfiguration?.uri?.toString().orEmpty(),
                                     item.mediaMetadata.artworkUri?.toString().orEmpty(), item.mediaMetadata.albumTitle?.toString().orEmpty())
                         }
-                        if (currentTrack != null) updateAudioInfo(currentTrack)
+                        if (currentTrack != null) {
+                            updateAudioInfo(currentTrack)
+                            saveLastPlayback(p = controller, trackOverride = currentTrack)
+                        }
                         val metadataArtwork = mediaItem?.mediaMetadata?.artworkUri?.toString().orEmpty()
                         val artwork = metadataArtwork.ifBlank { currentTrack?.artwork.orEmpty() }
                         when {
@@ -2114,6 +2130,71 @@ class MainActivity : AppCompatActivity() {
             })
         }
         horizontalPages.post { horizontalPages.smoothScrollTo(horizontalPages.width, 0) }
+    }
+
+    private fun saveLastPlayback(p: Player?, trackOverride: Track? = null) {
+        val player = p ?: return
+        val item = player.currentMediaItem ?: return
+        val mediaId = item.mediaId
+        if (mediaId.isBlank() || mediaId.startsWith("radio:")) return
+        val track = trackOverride
+            ?: playbackQueue.firstOrNull { it.id == mediaId }
+            ?: currentTracks.firstOrNull { it.id == mediaId }
+            ?: localLibrary[mediaId]
+            ?: favorites[mediaId]
+            ?: history[mediaId]
+        val uri = item.localConfiguration?.uri?.toString().orEmpty()
+        if (uri.isBlank()) return
+        val metadata = item.mediaMetadata
+        val saved = JSONObject()
+            .put("id", track?.id ?: mediaId)
+            .put("name", track?.name ?: metadata.title?.toString().orEmpty())
+            .put("artist", track?.artist ?: metadata.artist?.toString().orEmpty())
+            .put("preview", track?.preview ?: uri)
+            .put("artwork", track?.artwork ?: metadata.artworkUri?.toString().orEmpty())
+            .put("album", track?.album ?: metadata.albumTitle?.toString().orEmpty())
+            .put("source", track?.source ?: "Відновлений трек")
+            .put("position", player.currentPosition.coerceAtLeast(0L))
+        getSharedPreferences("rockmetal", MODE_PRIVATE).edit()
+            .putString("last_playback", saved.toString()).apply()
+    }
+
+    private fun restoreLastPlayback(player: Player?) {
+        val p = player ?: return
+        if (p.mediaItemCount > 0) return
+        val raw = getSharedPreferences("rockmetal", MODE_PRIVATE)
+            .getString("last_playback", null) ?: return
+        try {
+            val saved = JSONObject(raw)
+            val uri = saved.optString("preview", "")
+            val id = saved.optString("id", "")
+            if (uri.isBlank() || id.isBlank() || id.startsWith("radio:")) return
+            val title = saved.optString("name", "Невідомий трек")
+            val artist = saved.optString("artist", "")
+            val artwork = saved.optString("artwork", "")
+            val album = saved.optString("album", "")
+            val position = saved.optLong("position", 0L).coerceAtLeast(0L)
+            val metadata = MediaMetadata.Builder()
+                .setTitle(title)
+                .setArtist(artist)
+                .setAlbumTitle(album)
+                .apply { if (artwork.isNotBlank()) setArtworkUri(Uri.parse(artwork)) }
+                .build()
+            val item = MediaItem.Builder()
+                .setMediaId(id)
+                .setUri(uri)
+                .setMediaMetadata(metadata)
+                .build()
+            p.setMediaItem(item, position)
+            p.prepare()
+            nowPlaying.text = "ОСТАННІЙ ТРЕК"
+            playerTrackTitle.text = title
+            playerArtist.text = artist
+            if (artwork.isNotBlank()) loadCover(artwork)
+            Toast.makeText(this, "Відновлено останній трек. Натисни ▶ для продовження.", Toast.LENGTH_LONG).show()
+        } catch (_: Exception) {
+            getSharedPreferences("rockmetal", MODE_PRIVATE).edit().remove("last_playback").apply()
+        }
     }
 
     private fun addToHistory(track: Track) {
