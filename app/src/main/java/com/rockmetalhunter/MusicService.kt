@@ -129,6 +129,12 @@ class MusicService : MediaSessionService() {
             mediaSession?.release()
         } catch (_: Exception) { }
         mediaSession = null
+        // Media3 normally owns the foreground media notification. On some
+        // Android 11 / MIUI builds the system card can survive session release,
+        // so explicitly remove the service's foreground notification as well.
+        try {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } catch (_: Exception) { }
         stopSelf()
         super.onTaskRemoved(rootIntent)
     }
@@ -142,6 +148,9 @@ class MusicService : MediaSessionService() {
         currentAudioSessionId = 0
         mediaSession?.release()
         mediaSession = null
+        try {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } catch (_: Exception) { }
         super.onDestroy()
     }
 }
