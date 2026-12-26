@@ -107,6 +107,8 @@ class MainActivity : AppCompatActivity() {
     private var showingFavorites = false
     private var showingHistory = false
     private var currentTracks = emptyList<Track>()
+    // Prevent a pending network search from replacing the active library page.
+    private var contentRequestId = 0L
     private var playbackQueue = emptyList<Track>()
     private val favorites = LinkedHashMap<String, Track>()
     private val history = LinkedHashMap<String, Track>()
@@ -765,6 +767,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun search(genre: String, autoNavigate: Boolean = true) {
+        val requestId = ++contentRequestId
         showingFavorites = false
         showingHistory = false
         status.text = "Шукаю повні треки: " + genre + "…"
@@ -777,6 +780,7 @@ class MainActivity : AppCompatActivity() {
             try { searchInternetArchive(genre).forEach { tracks[it.id] = it } } catch (_: Exception) { errors.add("Archive") }
             val found = tracks.values.toList()
             runOnUiThread {
+                if (requestId != contentRequestId) return@runOnUiThread
                 currentTracks = found
                 status.text = if (found.isNotEmpty()) {
                     "Повних треків: ${found.size}" + if (errors.isNotEmpty()) " • недоступні: ${errors.joinToString()}" else ""
@@ -2032,6 +2036,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showLocalLibrary() {
+        // Invalidate pending searches before showing the phone library.
+        contentRequestId++
         showingFavorites = false
         showingHistory = false
         val tracks = localLibrary.values.toList()
