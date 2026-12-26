@@ -31,6 +31,8 @@ class AuroraVisualizerView(context: Context) : View(context) {
     private var phase = 0f
     private var primaryColor = 0xFF54E6E0.toInt()
     private var secondaryColor = 0xFF648BFF.toInt()
+    var onBeatLevel: ((Float) -> Unit)? = null
+    private var bassEnvelope = 0f
 
     fun setThemeColors(primary: Int, secondary: Int) {
         primaryColor = primary
@@ -69,8 +71,26 @@ class AuroraVisualizerView(context: Context) : View(context) {
                         }
                         postInvalidate()
                     }
-                    override fun onFftDataCapture(v: Visualizer, data: ByteArray, samplingRate: Int) = Unit
-                }, Visualizer.getMaxCaptureRate() / 2, true, false)
+                    override fun onFftDataCapture(v: Visualizer, data: ByteArray, samplingRate: Int) {
+                        val nyquist = samplingRate / 2000f
+                        var bassTotal = 0f
+                        var bassBins = 0
+                        for (bin in 2 until minOf(24, data.size / 2)) {
+                            val frequency = bin * nyquist / (data.size / 2f)
+                            if (frequency in 35f..180f) {
+                                val real = data[2 * bin].toInt()
+                                val imaginary = data[2 * bin + 1].toInt()
+                                bassTotal += kotlin.math.sqrt((real * real + imaginary * imaginary).toFloat())
+                                bassBins++
+                            }
+                        }
+                        val bass = if (bassBins > 0) (bassTotal / bassBins / 42f).coerceIn(0f, 1f) else 0f
+                        val transient = (bass - bassEnvelope).coerceAtLeast(0f) * 3.5f
+                        bassEnvelope = max(bass, bassEnvelope * 0.78f)
+                        val pulse = max(bassEnvelope * 0.72f, transient).coerceIn(0f, 1f)
+                        post { onBeatLevel?.invoke(pulse) }
+                    }
+                }, Visualizer.getMaxCaptureRate() / 2, true, true)
                 enabled = true
             }
         } catch (_: Exception) {
@@ -81,6 +101,7 @@ class AuroraVisualizerView(context: Context) : View(context) {
     fun setPlaying(value: Boolean) {
         if (playing == value) return
         playing = value
+        if (!value) onBeatLevel?.invoke(0f)
         removeCallbacks(frame)
         if (attached && playing) post(frame)
         invalidate()
@@ -88,6 +109,7 @@ class AuroraVisualizerView(context: Context) : View(context) {
 
     fun stopAnimation() {
         playing = false
+        onBeatLevel?.invoke(0f)
         removeCallbacks(frame)
         releaseCapture()
         invalidate()
