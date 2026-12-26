@@ -81,6 +81,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var timeLabel: TextView
     private lateinit var endTimeLabel: TextView
     private lateinit var auroraVisualizer: AuroraVisualizerView
+    private lateinit var winampVisualizer: WinampBarsView
     private val progressHandler = Handler(Looper.getMainLooper())
     private var userSeeking = false
     private var coverRequestId = 0L
@@ -308,6 +309,10 @@ class MainActivity : AppCompatActivity() {
         })
         playerPanel.addView(playerTrackTitle)
         playerPanel.addView(playerArtist)
+        winampVisualizer = WinampBarsView(this)
+        playerPanel.addView(winampVisualizer, LinearLayout.LayoutParams(-1, dp(48)).apply {
+            leftMargin = dp(8); rightMargin = dp(8); topMargin = dp(2); bottomMargin = dp(3)
+        })
 
         timeLabel = TextView(this).apply {
             text = "0:00"
@@ -500,6 +505,8 @@ class MainActivity : AppCompatActivity() {
                 controller = controllerFuture?.get()
                 if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                     auroraVisualizer.attachToAudioSession(MusicService.currentAudioSessionId)
+                    auroraVisualizer.onWaveformLevels = { levels -> winampVisualizer.setAudioLevels(levels) }
+                    winampVisualizer.setPlaying(true)
                 } else {
                     requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 731)
                 }
@@ -538,6 +545,7 @@ class MainActivity : AppCompatActivity() {
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         playPauseButton.text = if (isPlaying) "⏸" else "▶"
                         if (::auroraVisualizer.isInitialized) auroraVisualizer.setPlaying(isPlaying)
+                        if (::winampVisualizer.isInitialized) winampVisualizer.setPlaying(isPlaying)
                     }
                     override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
                         updateShuffleButton(shuffleModeEnabled)
@@ -1853,6 +1861,7 @@ class MainActivity : AppCompatActivity() {
         progressBar.progressTintList = android.content.res.ColorStateList.valueOf(skin.accent)
         progressBar.thumbTintList = android.content.res.ColorStateList.valueOf(skin.secondary)
         auroraVisualizer.setThemeColors(skin.accent, skin.secondary)
+        if (::winampVisualizer.isInitialized) winampVisualizer.setThemeColors(skin.accent, skin.secondary)
         styleSkinTree(mainPage, skin)
         styleSkinTree(resultsPage, skin)
         playPauseButton.background = circleButtonBackground(skin.accent)
@@ -1891,6 +1900,10 @@ class MainActivity : AppCompatActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 731 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
             if (::auroraVisualizer.isInitialized) auroraVisualizer.attachToAudioSession(MusicService.currentAudioSessionId)
+            if (::winampVisualizer.isInitialized) {
+                auroraVisualizer.onWaveformLevels = { levels -> winampVisualizer.setAudioLevels(levels) }
+                winampVisualizer.setPlaying(controller?.isPlaying == true)
+            }
         }
     }
 
@@ -1898,6 +1911,7 @@ class MainActivity : AppCompatActivity() {
         controllerFuture?.let { MediaController.releaseFuture(it) }
         progressHandler.removeCallbacksAndMessages(null)
         if (::auroraVisualizer.isInitialized) auroraVisualizer.stopAnimation()
+        if (::winampVisualizer.isInitialized) winampVisualizer.setPlaying(false)
         executor.shutdownNow()
         thumbnailExecutor.shutdownNow()
         super.onDestroy()
