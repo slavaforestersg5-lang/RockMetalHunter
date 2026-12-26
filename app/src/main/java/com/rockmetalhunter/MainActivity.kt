@@ -1440,6 +1440,8 @@ class MainActivity : AppCompatActivity() {
                         }
                         val startIndex = tracks.indexOf(track).coerceAtLeast(0)
                         p.setMediaItems(queue, startIndex, 0L)
+                        // Save the complete queue immediately; don't wait for the 5-second ticker.
+                        saveLastPlayback(p, trackOverride = track)
                         p.prepare()
                         p.play()
                         status.text = "Завантажую: " + track.name + " — " + track.artist
@@ -1505,6 +1507,7 @@ class MainActivity : AppCompatActivity() {
                                 .build()
                             p.addMediaItem(mediaItem)
                             playbackQueue = playbackQueue + track
+                            saveLastPlayback(p)
                             Toast.makeText(this@MainActivity, "Додано до черги: " + track.name, Toast.LENGTH_SHORT).show()
                         }
                     } catch (e: Exception) {
@@ -2177,7 +2180,29 @@ class MainActivity : AppCompatActivity() {
             metadata.albumTitle?.toString().orEmpty(),
             "Відновлений трек"
         )
-        val queueToSave = (playbackQueue.ifEmpty { listOf(current) }).toList()
+        // Persist the actual Media3 timeline, not only the UI-side queue.
+        // This prevents a background/UI state change from shrinking the saved playlist
+        // to the currently playing item.
+        val queueToSave = (0 until player.mediaItemCount).mapNotNull { index ->
+            val media = player.getMediaItemAt(index)
+            val mediaIdAtIndex = media.mediaId
+            val known = playbackQueue.firstOrNull { it.id == mediaIdAtIndex }
+                ?: currentTracks.firstOrNull { it.id == mediaIdAtIndex }
+                ?: localLibrary[mediaIdAtIndex]
+                ?: favorites[mediaIdAtIndex]
+                ?: history[mediaIdAtIndex]
+            val mediaUri = media.localConfiguration?.uri?.toString().orEmpty()
+            if (mediaIdAtIndex.isBlank() || mediaUri.isBlank()) null
+            else known ?: Track(
+                mediaIdAtIndex,
+                media.mediaMetadata.title?.toString().orEmpty(),
+                media.mediaMetadata.artist?.toString().orEmpty(),
+                mediaUri,
+                media.mediaMetadata.artworkUri?.toString().orEmpty(),
+                media.mediaMetadata.albumTitle?.toString().orEmpty(),
+                "Відновлений трек"
+            )
+        }.ifEmpty { listOf(current) }
         val queueJson = JSONArray()
         queueToSave.forEach { queued ->
             queueJson.put(JSONObject()
@@ -2269,14 +2294,19 @@ class MainActivity : AppCompatActivity() {
             renderTracks(restoredQueue)
             status.text = "Відновлено список: ${restoredQueue.size} треків"
             val restoredTrack = restoredQueue[restoredIndex]
+            val restoredArtwork = restoredTrack.artwork.ifBlank {
+                p.currentMediaItem?.mediaMetadata?.artworkUri?.toString().orEmpty()
+            }
             when {
-                restoredTrack.artwork.isNotBlank() -> loadCover(restoredTrack.artwork)
+                restoredArtwork.isNotBlank() -> loadCover(restoredArtwork)
                 restoredTrack.id.startsWith("local:") -> findLocalAlbumArtwork(restoredTrack)
-                else -> loadCover("")
+                else -> findLocalAlbumArtwork(restoredTrack)
             }
             Toast.makeText(this, "Відновлено останній трек і список відтворення. Натисни ▶ для продовження.", Toast.LENGTH_LONG).show()
-        } catch (_: Exception) {
-            getSharedPreferences("rockmetal", MODE_PRIVATE).edit().remove("last_playback").apply()
+        } catch (error: Exception) {
+            // Keep the saved session intact if a UI/artwork step fails.
+            // A transient rendering error must never erase the user's playlist.
+            status.text = "Не вдалося повністю відновити список: " + (error.localizedMessage ?: "помилка")
         }
     }
 
