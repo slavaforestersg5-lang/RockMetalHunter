@@ -137,6 +137,11 @@ class MainActivity : AppCompatActivity() {
         header.addView(appTitle, LinearLayout.LayoutParams(0, -2, 1f))
         mainPage.addView(header)
         status = TextView(this).apply { text = ""; visibility = View.GONE; setTextColor(0xFF9CB6C8.toInt()); textSize = 11f; maxLines = 1; setPadding(0, 0, 0, dp(2)) }
+        val searchRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        searchRow.addView(skinButton, LinearLayout.LayoutParams(dp(44), dp(42)).apply { rightMargin = dp(6) })
         searchInput = EditText(this).apply {
             hint = "Назва гурту або пісні"
             setHintTextColor(0xFFAAAAAA.toInt())
@@ -144,13 +149,28 @@ class MainActivity : AppCompatActivity() {
             setSingleLine(true)
             inputType = android.text.InputType.TYPE_CLASS_TEXT
             setPadding(dp(10), 0, dp(10), 0)
-            minHeight = dp(40)
+            minHeight = dp(42)
             background = roundedBackground(0xFF111D2B.toInt(), 0xFF31566D.toInt())
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+            setOnEditorActionListener { _, actionId, _ ->
+                if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) {
+                    showingFavorites = false
+                    showingHistory = false
+                    search(text.toString().trim().ifBlank { selectedGenre })
+                    true
+                } else false
+            }
         }
-        mainPage.addView(searchInput)
-        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        searchRow.addView(searchInput, LinearLayout.LayoutParams(0, dp(42), 1f))
         val searchButton = Button(this).apply {
-            text = "ШУКАТИ"; isAllCaps = false
+            text = "⌕"
+            textSize = 30f
+            isAllCaps = false
+            minWidth = dp(44)
+            minHeight = dp(42)
+            setPadding(0, 0, 0, dp(3))
+            background = roundedBackground(0xFF142638.toInt(), 0xFF4A91A5.toInt())
+            contentDescription = "Шукати"
             setOnClickListener {
                 showingFavorites = false
                 showingHistory = false
@@ -158,14 +178,25 @@ class MainActivity : AppCompatActivity() {
                 search(query)
             }
         }
-        favoritesButton = Button(this).apply { text = "★ ОБРАНЕ (" + favorites.size + ")"; isAllCaps = false; setOnClickListener { showingFavorites = true; showingHistory = false; renderFavorites(); horizontalPages.post { horizontalPages.smoothScrollTo(horizontalPages.width, 0) } } }
-        actions.addView(searchButton, LinearLayout.LayoutParams(0, -2, 1f))
-        actions.addView(favoritesButton, LinearLayout.LayoutParams(0, -2, 1f))
-        mainPage.addView(actions)
+        searchRow.addView(searchButton, LinearLayout.LayoutParams(dp(46), dp(42)).apply { leftMargin = dp(6) })
+        mainPage.addView(searchRow)
+        favoritesButton = Button(this).apply {
+            text = "★ ОБРАНЕ (" + favorites.size + ")"
+            textSize = 8.5f
+            isAllCaps = false
+            minHeight = dp(34)
+            setPadding(0, 0, 0, 0)
+            setOnClickListener {
+                showingFavorites = true
+                showingHistory = false
+                renderFavorites()
+                horizontalPages.post { horizontalPages.smoothScrollTo(horizontalPages.width, 0) }
+            }
+        }
         val utilityActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        utilityActions.addView(Button(this).apply { text = "◷ ІСТОРІЯ"; textSize = 9f; isAllCaps = false; minHeight = dp(34); setPadding(0, 0, 0, 0); setOnClickListener { showingFavorites = false; showingHistory = true; renderHistory(); horizontalPages.post { horizontalPages.smoothScrollTo(horizontalPages.width, 0) } } }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { rightMargin = dp(3) })
+        utilityActions.addView(favoritesButton, LinearLayout.LayoutParams(0, dp(36), 1f).apply { rightMargin = dp(3) })
         utilityActions.addView(Button(this).apply { text = "ЕКВАЛАЙЗЕР"; textSize = 9f; isAllCaps = false; minHeight = dp(34); setPadding(0, 0, 0, 0); setOnClickListener { showEqualizerDialog() } }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { leftMargin = dp(3); rightMargin = dp(3) })
-        utilityActions.addView(Button(this).apply { text = "ТАЙМЕР"; textSize = 9f; isAllCaps = false; minHeight = dp(34); setPadding(0, 0, 0, 0); setOnClickListener { showSleepTimerDialog() } }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { leftMargin = dp(3) })
+        utilityActions.addView(Button(this).apply { text = "ТАЙМЕР"; textSize = 9f; isAllCaps = false; minHeight = dp(34); setPadding(0, 0, 0, 0); setOnClickListener { showSleepTimerDialog() } }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { leftMargin = dp(3); rightMargin = dp(3) })
         utilityActions.addView(Button(this).apply { text = "МОЯ МУЗИКА"; textSize = 8f; isAllCaps = false; minHeight = dp(34); setPadding(0, 0, 0, 0); setOnClickListener { showLocalLibrary() } }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { leftMargin = dp(3) })
         mainPage.addView(utilityActions)
         nowPlaying = TextView(this).apply {
