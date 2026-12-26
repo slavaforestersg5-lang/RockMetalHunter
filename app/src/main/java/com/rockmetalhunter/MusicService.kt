@@ -124,6 +124,11 @@ class MusicService : MediaSessionService() {
             player.clearMediaItems()
             player.stop()
         } catch (_: Exception) { }
+        // Explicitly release the session so Media3 removes its system media card.
+        try {
+            mediaSession?.release()
+        } catch (_: Exception) { }
+        mediaSession = null
         stopSelf()
         super.onTaskRemoved(rootIntent)
     }
