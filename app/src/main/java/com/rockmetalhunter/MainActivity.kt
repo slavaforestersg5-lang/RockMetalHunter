@@ -61,6 +61,8 @@ class MainActivity : AppCompatActivity() {
     private var playerPanelBackground: GradientDrawable? = null
     private lateinit var appTitle: TextView
     private lateinit var skinButton: Button
+    private var navigationDrawer: View? = null
+    private var navigationScrim: View? = null
 
     private var uiScale = 1f
     private val genres = listOf("Hard Rock", "Heavy Metal", "Death Metal", "Black Metal", "Power Metal", "Nu Metal", "Metalcore", "Alternative Rock")
@@ -127,8 +129,8 @@ class MainActivity : AppCompatActivity() {
             minHeight = dp(42)
             setPadding(0, 0, 0, 0)
             background = roundedBackground(0xFF142638.toInt(), 0xFF4A91A5.toInt())
-            setOnClickListener { showSkinPicker() }
-            contentDescription = "Вибір оформлення плеєра"
+            setOnClickListener { toggleNavigationDrawer() }
+            contentDescription = "Відкрити меню"
         }
         appTitle = TextView(this).apply {
             text = "ROCK  METAL HUNTER"
@@ -204,23 +206,11 @@ class MainActivity : AppCompatActivity() {
         mainPage.addView(searchRow)
         favoritesButton = Button(this).apply {
             text = "★ ОБРАНЕ (" + favorites.size + ")"
-            textSize = 8.5f
+            textSize = 14f
             isAllCaps = false
-            minHeight = dp(34)
-            setPadding(0, 0, 0, 0)
-            setOnClickListener {
-                showingFavorites = true
-                showingHistory = false
-                renderFavorites()
-                horizontalPages.post { horizontalPages.smoothScrollTo(horizontalPages.width, 0) }
-            }
+            minHeight = dp(48)
+            setOnClickListener { openFavoritesFromDrawer() }
         }
-        val utilityActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        utilityActions.addView(favoritesButton, LinearLayout.LayoutParams(0, dp(36), 1f).apply { rightMargin = dp(3) })
-        utilityActions.addView(Button(this).apply { text = "ЕКВАЛАЙЗЕР"; textSize = 9f; isAllCaps = false; minHeight = dp(34); setPadding(0, 0, 0, 0); setOnClickListener { showEqualizerDialog() } }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { leftMargin = dp(3); rightMargin = dp(3) })
-        utilityActions.addView(Button(this).apply { text = "ТАЙМЕР"; textSize = 9f; isAllCaps = false; minHeight = dp(34); setPadding(0, 0, 0, 0); setOnClickListener { showSleepTimerDialog() } }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { leftMargin = dp(3); rightMargin = dp(3) })
-        utilityActions.addView(Button(this).apply { text = "МОЯ МУЗИКА"; textSize = 8f; isAllCaps = false; minHeight = dp(34); setPadding(0, 0, 0, 0); setOnClickListener { showLocalLibrary() } }, LinearLayout.LayoutParams(0, dp(36), 1f).apply { leftMargin = dp(3) })
-        mainPage.addView(utilityActions)
         nowPlaying = TextView(this).apply {
             text = "Зараз грає: нічого не вибрано"
             setTextColor(0xFF8DECF0.toInt()); textSize = 11f; maxLines = 1; setPadding(dp(3), dp(4), dp(3), dp(2))
@@ -479,7 +469,59 @@ class MainActivity : AppCompatActivity() {
         pages.addView(mainScreen, LinearLayout.LayoutParams(pageWidth, -1))
         pages.addView(tracksScroll, LinearLayout.LayoutParams(pageWidth, -1))
         horizontalPages.addView(pages, ViewGroup.LayoutParams(-2, -1))
-        setContentView(horizontalPages)
+        val root = FrameLayout(this)
+        root.addView(horizontalPages, FrameLayout.LayoutParams(-1, -1))
+        val scrim = View(this).apply {
+            setBackgroundColor(0x99000000.toInt())
+            visibility = View.GONE
+            alpha = 0f
+            setOnClickListener { closeNavigationDrawer() }
+        }
+        root.addView(scrim, FrameLayout.LayoutParams(-1, -1))
+        navigationScrim = scrim
+
+        val drawerWidth = resources.displayMetrics.widthPixels / 2
+        val drawer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(18), dp(12), dp(14))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xFF1B3044.toInt(), 0xFF090F1B.toInt())).apply {
+                setStroke(dp(1), 0xFF4A91A5.toInt())
+                cornerRadii = floatArrayOf(0f, 0f, dp(20).toFloat(), dp(20).toFloat(),
+                    dp(20).toFloat(), dp(20).toFloat(), 0f, 0f)
+            }
+            elevation = dp(18).toFloat()
+        }
+        val drawerHeader = TextView(this).apply {
+            text = "МЕНЮ"
+            textSize = 19f
+            typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD)
+            setTextColor(0xFF83E9F2.toInt())
+            setPadding(dp(4), dp(4), 0, dp(18))
+        }
+        drawer.addView(drawerHeader)
+        fun addDrawerItem(label: String, action: () -> Unit) {
+            val item = Button(this).apply {
+                text = label
+                textSize = 13f
+                isAllCaps = false
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(12), 0, dp(8), 0)
+                minHeight = dp(48)
+                background = roundedBackground(0xFF142638.toInt(), 0xFF4A91A5.toInt())
+                setTextColor(0xFFF7F3F2.toInt())
+                setOnClickListener { closeNavigationDrawer(); action() }
+            }
+            drawer.addView(item, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(8) })
+        }
+        addDrawerItem("★  Обране (${favorites.size})") { openFavoritesFromDrawer() }
+        addDrawerItem("♫  Еквалайзер") { showEqualizerDialog() }
+        addDrawerItem("◷  Таймер сну") { showSleepTimerDialog() }
+        addDrawerItem("♫  Моя музика") { showLocalLibrary() }
+        addDrawerItem("⚙  Оформлення плеєра") { showSkinPicker() }
+        root.addView(drawer, FrameLayout.LayoutParams(drawerWidth, -1, Gravity.START).apply { leftMargin = -drawerWidth })
+        navigationDrawer = drawer
+        setContentView(root)
         applySkin()
         horizontalPages.post { horizontalPages.scrollTo(0, 0) }
         progressTask = object : Runnable {
@@ -1781,6 +1823,36 @@ class MainActivity : AppCompatActivity() {
         getSharedPreferences("rockmetal", MODE_PRIVATE).edit().putString("favorites", array.toString()).apply()
     }
 
+
+    private fun openFavoritesFromDrawer() {
+        showingFavorites = true
+        showingHistory = false
+        renderFavorites()
+        horizontalPages.post { horizontalPages.smoothScrollTo(horizontalPages.width, 0) }
+    }
+
+    private fun toggleNavigationDrawer() {
+        val drawer = navigationDrawer ?: return
+        if (drawer.translationX < 0f) openNavigationDrawer() else closeNavigationDrawer()
+    }
+
+    private fun openNavigationDrawer() {
+        val drawer = navigationDrawer ?: return
+        val scrim = navigationScrim ?: return
+        scrim.visibility = View.VISIBLE
+        scrim.animate().alpha(1f).setDuration(180L).start()
+        drawer.animate().translationX(0f).setDuration(220L)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+    }
+
+    private fun closeNavigationDrawer() {
+        val drawer = navigationDrawer ?: return
+        val scrim = navigationScrim ?: return
+        drawer.animate().translationX(-drawer.width.toFloat()).setDuration(200L).withEndAction {
+            scrim.visibility = View.GONE
+        }.start()
+        scrim.animate().alpha(0f).setDuration(180L).start()
+    }
 
     private fun showSkinPicker() {
         val names = skins.map { it.name }.toTypedArray()
