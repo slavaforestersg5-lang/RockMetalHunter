@@ -168,7 +168,10 @@ class AuroraVisualizerView(context: Context) : View(context) {
             while (x <= w + step) {
                 val position = (x / w).coerceIn(0f, 1f)
                 val index = (position * (levels.size - 1)).toInt().coerceIn(0, levels.lastIndex)
-                val audio = if (playing) levels[index] else 0.025f
+                // Keep the Aurora visibly animated even when Android blocks or delays audio capture.
+                // Real waveform samples still raise the amplitude and make the waves react to music.
+                val fallback = 0.16f + 0.08f * (0.5f + 0.5f * sin((phase * 1.8f + position * 7f + offsets[layer]).toDouble()).toFloat())
+                val audio = if (playing) max(levels[index], fallback) else 0.025f
                 val envelope = 0.35f + 0.65f * sin(position * Math.PI).toFloat()
                 val wave = sin(position * 10.5 + phase + offsets[layer]).toFloat()
                 val detail = sin(position * 23.0 - phase * 1.4 + offsets[layer]).toFloat()
