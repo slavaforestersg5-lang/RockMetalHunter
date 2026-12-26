@@ -602,10 +602,10 @@ class MainActivity : AppCompatActivity() {
                 status.text = "Не вдалося підключити програвач: " + (e.localizedMessage ?: "помилка")
             }
         }, ContextCompat.getMainExecutor(this))
-        mainPage.post { search(selectedGenre) }
+        mainPage.post { search(selectedGenre, autoNavigate = false) }
     }
 
-    private fun search(genre: String) {
+    private fun search(genre: String, autoNavigate: Boolean = true) {
         showingFavorites = false
         status.text = "Шукаю: " + genre + "…"
         results.removeAllViews()
@@ -627,7 +627,9 @@ class MainActivity : AppCompatActivity() {
                     currentTracks = tracks
                     status.text = "Знайдено фрагментів: " + tracks.size
                     renderTracks(tracks)
-                    horizontalPages.post { horizontalPages.smoothScrollTo(horizontalPages.width, 0) }
+                    if (autoNavigate) {
+                        horizontalPages.post { horizontalPages.smoothScrollTo(horizontalPages.width, 0) }
+                    }
                     if (tracks.isEmpty()) status.text = "Фрагментів не знайдено. Спробуй інший жанр."
                 }
             } catch (e: Exception) { runOnUiThread { status.text = "Помилка пошуку. Перевір інтернет і спробуй ще раз." } }
