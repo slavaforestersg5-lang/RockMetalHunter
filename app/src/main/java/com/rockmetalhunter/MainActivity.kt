@@ -416,7 +416,10 @@ class MainActivity : AppCompatActivity() {
         playerControls.addView(repeatButton, LinearLayout.LayoutParams(dp(36), dp(36)).apply { leftMargin = dp(5) })
         playerPanel.addView(playerControls)
         // Let the player panel use the remaining viewport height.
-        mainPage.addView(playerPanel, LinearLayout.LayoutParams(-1, 0, 1f))
+        mainPage.addView(playerPanel, LinearLayout.LayoutParams(-1, 0, 1f).apply {
+            // Add clear breathing room between the search row and the main player frame.
+            topMargin = dp(14)
+        })
         resultsPage = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(18, 20, 18, 16)
