@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.graphics.BitmapFactory
 import android.graphics.Color
+import android.util.LruCache
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.provider.OpenableColumns
@@ -82,6 +83,9 @@ class MainActivity : AppCompatActivity() {
     private val progressHandler = Handler(Looper.getMainLooper())
     private var userSeeking = false
     private var coverRequestId = 0L
+    private val coverMemoryCache = object : LruCache<String, android.graphics.Bitmap>(8 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: android.graphics.Bitmap): Int = value.byteCount
+    }
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private var controller: MediaController? = null
     private var selectedGenre = "Heavy Metal"
@@ -547,6 +551,14 @@ class MainActivity : AppCompatActivity() {
         return String.format(java.util.Locale.US, "%d:%02d", total / 60, total % 60)
     }
 
+    private fun artworkCacheFile(imageUrl: String): java.io.File {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(imageUrl.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+        val directory = java.io.File(cacheDir, "album_artwork").apply { mkdirs() }
+        return java.io.File(directory, "$digest.jpg")
+    }
+
     private fun loadCover(imageUrl: String) {
         if (!::coverImage.isInitialized) return
         val requestId = ++coverRequestId
@@ -554,27 +566,47 @@ class MainActivity : AppCompatActivity() {
             coverImage.setImageResource(android.R.drawable.ic_media_play)
             return
         }
+        coverMemoryCache.get(imageUrl)?.let { cached ->
+            coverImage.setImageBitmap(cached)
+            return
+        }
         coverImage.setImageResource(android.R.drawable.ic_media_play)
         thumbnailExecutor.execute {
             var connection: HttpURLConnection? = null
             try {
-                connection = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 10000
-                    readTimeout = 10000
-                    instanceFollowRedirects = true
+                val cacheFile = artworkCacheFile(imageUrl)
+                var bitmap: android.graphics.Bitmap? = if (cacheFile.exists()) {
+                    BitmapFactory.decodeFile(cacheFile.absolutePath)
+                } else null
+                if (bitmap == null) {
+                    connection = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 6000
+                        readTimeout = 7000
+                        instanceFollowRedirects = true
+                        useCaches = true
+                        setRequestProperty("Accept", "image/avif,image/webp,image/*")
+                    }
+                    val bytes = connection.inputStream.use { it.readBytes() }
+                    bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    if (bitmap != null) {
+                        try { cacheFile.writeBytes(bytes) } catch (_: Exception) {}
+                    }
                 }
-                val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) }
                 if (bitmap != null) {
+                    val loaded = bitmap
+                    coverMemoryCache.put(imageUrl, loaded)
                     val bytes = java.io.ByteArrayOutputStream().use { output ->
-                        bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, output)
+                        loaded.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, output)
                         output.toByteArray()
                     }
                     runOnUiThread {
                         if (requestId == coverRequestId) {
-                            coverImage.setImageBitmap(bitmap)
+                            coverImage.setImageBitmap(loaded)
                             publishArtworkToMediaSession(imageUrl, bytes)
                         }
                     }
+                } else {
+                    runOnUiThread { if (requestId == coverRequestId) coverImage.setImageResource(android.R.drawable.ic_media_play) }
                 }
             } catch (_: Exception) {
                 runOnUiThread {
@@ -1376,8 +1408,8 @@ class MainActivity : AppCompatActivity() {
                 val album = track.album.trim()
                 fun getJson(url: String): JSONObject {
                     val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 10000; readTimeout = 10000; requestMethod = "GET"
-                        setRequestProperty("User-Agent", "RockMetalHunter/1.3.3 Android")
+                        connectTimeout = 6500; readTimeout = 7500; requestMethod = "GET"
+                        setRequestProperty("User-Agent", "RockMetalHunter/1.4 Android")
                         setRequestProperty("Accept", "application/json")
                     }
                     return try {
@@ -1386,80 +1418,100 @@ class MainActivity : AppCompatActivity() {
                         JSONObject(stream?.bufferedReader()?.use { it.readText() } ?: "{}")
                     } finally { connection.disconnect() }
                 }
+                fun clean(value: String): String = value.lowercase(java.util.Locale.ROOT)
+                    .replace(Regex("\\(.*?\\)|\\[.*?\\]"), " ")
+                    .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+                    .replace(Regex("\\s+"), " ").trim()
+                fun score(a: String, t: String, al: String): Int {
+                    val ca = clean(a); val ct = clean(t); val cal = clean(al)
+                    val qa = clean(artist); val qt = clean(title); val qal = clean(album)
+                    if (qa.isNotBlank() && ca != qa && !ca.contains(qa) && !qa.contains(ca)) return -100
+                    var value = if (ca == qa && qa.isNotBlank()) 12 else 5
+                    if (qt.isNotBlank()) value += when {
+                        ct == qt -> 22
+                        ct.contains(qt) || qt.contains(ct) -> 9
+                        else -> -12
+                    }
+                    if (qal.isNotBlank()) value += when {
+                        cal == qal -> 24
+                        cal.contains(qal) || qal.contains(cal) -> 10
+                        else -> -3
+                    }
+                    return value
+                }
 
-                val terms = linkedSetOf<String>()
-                if (artist.isNotBlank() && title.isNotBlank()) {
-                    terms.add("$artist $title"); terms.add("\"$title\" $artist"); terms.add("$title $artist")
-                }
+                // Apple album search is most reliable when local tags contain an album name.
                 if (artist.isNotBlank() && album.isNotBlank()) {
-                    terms.add("$artist $album"); terms.add("\"$album\" $artist")
-                }
-                if (artist.isNotBlank()) terms.add(artist)
-                for (term in terms) {
-                    val encoded = URLEncoder.encode(term, "UTF-8")
-                    val json = getJson("https://itunes.apple.com/search?term=$encoded&entity=song&limit=200")
-                    val items = json.optJSONArray("results") ?: continue
-                    var best = -1; var bestUrl = ""
+                    val q = URLEncoder.encode("$artist $album", "UTF-8")
+                    val items = getJson("https://itunes.apple.com/search?term=$q&entity=album&limit=60").optJSONArray("results") ?: JSONArray()
+                    var best = -1
                     for (i in 0 until items.length()) {
                         val item = items.optJSONObject(i) ?: continue
-                        val fa = item.optString("artistName", "")
-                        val ft = item.optString("trackName", "")
-                        val fal = item.optString("collectionName", "")
+                        val candidateArtist = item.optString("artistName", "")
+                        val candidateAlbum = item.optString("collectionName", "")
                         val image = item.optString("artworkUrl100", "").replace("100x100bb", "600x600bb")
-                        if (image.isBlank() || !(fa.contains(artist, true) || artist.contains(fa, true))) continue
-                        var score = 2
-                        if (fa.equals(artist, true)) score += 8
-                        if (ft.equals(title, true)) score += 12 else if (ft.contains(title, true) || title.contains(ft, true)) score += 5
-                        if (album.isNotBlank() && fal.equals(album, true)) score += 14
-                        else if (album.isNotBlank() && (fal.contains(album, true) || album.contains(fal, true))) score += 6
-                        if (score > best) { best = score; bestUrl = image }
+                        val candidateScore = score(candidateArtist, "", candidateAlbum)
+                        if (image.isNotBlank() && candidateScore > best) { best = candidateScore; artwork = image }
                     }
-                    if (best >= 8 && bestUrl.isNotBlank()) { artwork = bestUrl; break }
+                    if (best < 28) artwork = ""
                 }
 
-                if (artwork.isBlank()) {
-                    val query = listOf(artist, title).filter { it.isNotBlank() }.joinToString(" ")
-                    if (query.isNotBlank()) {
-                        val deezer = getJson("https://api.deezer.com/search/track?q=${URLEncoder.encode(query, "UTF-8")}&limit=50")
-                        val data = deezer.optJSONArray("data") ?: JSONArray()
-                        var best = -1
-                        for (i in 0 until data.length()) {
-                            val item = data.optJSONObject(i) ?: continue
-                            val fa = item.optJSONObject("artist")?.optString("name", "").orEmpty()
-                            val ft = item.optString("title", "")
-                            val fal = item.optJSONObject("album")?.optString("title", "").orEmpty()
-                            val image = item.optJSONObject("album")?.optString("cover_xl", "").orEmpty()
-                            if (image.isBlank()) continue
-                            var score = 0
-                            if (fa.equals(artist, true)) score += 10 else if (fa.contains(artist, true) || artist.contains(fa, true)) score += 5
-                            if (ft.equals(title, true)) score += 12 else if (ft.contains(title, true) || title.contains(ft, true)) score += 5
-                            if (album.isNotBlank() && fal.equals(album, true)) score += 12
-                            if (score > best) { best = score; artwork = image }
+                // Then search exact artist + track, keeping only strong metadata matches.
+                if (artwork.isBlank() && artist.isNotBlank() && title.isNotBlank()) {
+                    val queries = linkedSetOf("$artist $title", "\"$title\" $artist")
+                    var best = -1
+                    for (term in queries) {
+                        val q = URLEncoder.encode(term, "UTF-8")
+                        val items = getJson("https://itunes.apple.com/search?term=$q&entity=song&limit=60").optJSONArray("results") ?: continue
+                        for (i in 0 until items.length()) {
+                            val item = items.optJSONObject(i) ?: continue
+                            val candidateArtist = item.optString("artistName", "")
+                            val candidateTitle = item.optString("trackName", "")
+                            val candidateAlbum = item.optString("collectionName", "")
+                            val image = item.optString("artworkUrl100", "").replace("100x100bb", "600x600bb")
+                            val candidateScore = score(candidateArtist, candidateTitle, candidateAlbum)
+                            if (image.isNotBlank() && candidateScore > best) { best = candidateScore; artwork = image }
                         }
-                        if (best < 10) artwork = ""
+                        if (best >= 34) break
                     }
+                    if (best < 25) artwork = ""
                 }
 
-                if (artwork.isBlank() && artist.isNotBlank()) {
-                    val query = if (title.isNotBlank()) "recording:\"$title\" AND artist:\"$artist\"" else "artist:\"$artist\""
-                    val mb = getJson("https://musicbrainz.org/ws/2/recording/?query=${URLEncoder.encode(query, "UTF-8")}&fmt=json&inc=releases&limit=25")
-                    val recordings = mb.optJSONArray("recordings") ?: JSONArray()
-                    val ids = LinkedHashSet<String>()
-                    for (i in 0 until recordings.length()) {
-                        val releases = recordings.optJSONObject(i)?.optJSONArray("releases") ?: continue
-                        for (j in 0 until releases.length()) {
-                            val release = releases.optJSONObject(j) ?: continue
-                            val name = release.optString("title", "")
-                            if (album.isBlank() || name.equals(album, true) || name.contains(album, true) || album.contains(name, true))
-                                release.optString("id", "").takeIf { it.isNotBlank() }?.let { ids.add(it) }
+                // Deezer is a parallel catalog fallback; reject loose artist-only matches.
+                if (artwork.isBlank() && artist.isNotBlank() && title.isNotBlank()) {
+                    val q = URLEncoder.encode("$artist $title", "UTF-8")
+                    val data = getJson("https://api.deezer.com/search/track?q=$q&limit=50").optJSONArray("data") ?: JSONArray()
+                    var best = -1
+                    for (i in 0 until data.length()) {
+                        val item = data.optJSONObject(i) ?: continue
+                        val candidateArtist = item.optJSONObject("artist")?.optString("name", "").orEmpty()
+                        val candidateTitle = item.optString("title", "")
+                        val candidateAlbum = item.optJSONObject("album")?.optString("title", "").orEmpty()
+                        val image = item.optJSONObject("album")?.optString("cover_xl", "").orEmpty()
+                        val candidateScore = score(candidateArtist, candidateTitle, candidateAlbum)
+                        if (image.isNotBlank() && candidateScore > best) { best = candidateScore; artwork = image }
+                    }
+                    if (best < 25) artwork = ""
+                }
+
+                // Cover Art Archive fallback uses album + artist release search, not loose recording matches.
+                if (artwork.isBlank() && artist.isNotBlank() && album.isNotBlank()) {
+                    val query = URLEncoder.encode("release:\"$album\" AND artist:\"$artist\"", "UTF-8")
+                    val releases = getJson("https://musicbrainz.org/ws/2/release/?query=$query&fmt=json&limit=15").optJSONArray("releases") ?: JSONArray()
+                    var bestRelease = -1
+                    val releaseIds = ArrayList<String>()
+                    for (i in 0 until releases.length()) {
+                        val release = releases.optJSONObject(i) ?: continue
+                        val releaseArtist = release.optJSONArray("artist-credit")?.optJSONObject(0)?.optJSONObject("artist")?.optString("name", "").orEmpty()
+                        val releaseTitle = release.optString("title", "")
+                        val candidateScore = score(releaseArtist, "", releaseTitle)
+                        val id = release.optString("id", "")
+                        if (id.isNotBlank() && candidateScore > bestRelease) {
+                            bestRelease = candidateScore
+                            releaseIds.add(0, id)
                         }
                     }
-                    if (ids.isEmpty() && album.isNotBlank()) {
-                        val q = URLEncoder.encode("release:\"$album\" AND artist:\"$artist\"", "UTF-8")
-                        val releases = getJson("https://musicbrainz.org/ws/2/release/?query=$q&fmt=json&limit=20").optJSONArray("releases") ?: JSONArray()
-                        for (i in 0 until releases.length()) releases.optJSONObject(i)?.optString("id", "")?.takeIf { it.isNotBlank() }?.let { ids.add(it) }
-                    }
-                    for (id in ids.take(12)) {
+                    for (id in releaseIds.take(5)) {
                         try {
                             val images = getJson("https://coverartarchive.org/release/$id").optJSONArray("images") ?: continue
                             for (i in 0 until images.length()) {
@@ -1473,11 +1525,13 @@ class MainActivity : AppCompatActivity() {
                         if (artwork.isNotBlank()) break
                     }
                 }
+
                 if (artwork.isNotBlank()) {
                     val result = artwork.replace("100x100bb", "600x600bb")
                     runOnUiThread {
                         if (requestId == coverRequestId) loadCover(result)
-                        localLibrary[track.id] = track.copy(artwork = result); saveLocalLibrary()
+                        localLibrary[track.id] = track.copy(artwork = result)
+                        saveLocalLibrary()
                     }
                 } else runOnUiThread {
                     if (requestId == coverRequestId) status.text = "Обкладинку не знайдено для ${track.artist} — ${track.name}"
