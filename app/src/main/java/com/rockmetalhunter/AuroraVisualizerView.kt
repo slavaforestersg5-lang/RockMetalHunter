@@ -47,13 +47,13 @@ class AuroraVisualizerView(context: Context) : View(context) {
             if (!attached || !playing) return
             phase += 0.045f
             invalidate()
-            postDelayed(this, 25L)
+            postDelayed(this, 33L)
         }
     }
 
     init {
         contentDescription = "Aurora audio reactive waves"
-        setLayerType(LAYER_TYPE_SOFTWARE, null)
+        setLayerType(LAYER_TYPE_HARDWARE, null)
     }
 
     fun attachToAudioSession(sessionId: Int) {
