@@ -1554,7 +1554,10 @@ class MainActivity : AppCompatActivity() {
                         return@setOnClickListener
                     }
                     try {
-                        val alreadyQueued = (0 until p.mediaItemCount).any {
+                        // The currently playing item is not an upcoming queue entry.
+                        // Only block a duplicate if the same track is already waiting later.
+                        val currentIndex = p.currentMediaItemIndex
+                        val alreadyQueued = (currentIndex + 1 until p.mediaItemCount).any {
                             p.getMediaItemAt(it).mediaId == track.id
                         }
                         if (alreadyQueued) {
