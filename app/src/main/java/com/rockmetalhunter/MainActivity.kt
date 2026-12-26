@@ -706,12 +706,6 @@ class MainActivity : AppCompatActivity() {
                         lastPlaybackSaveAt = now
                     }
                 }
-                    val duration = p.duration
-                    val position = p.currentPosition.coerceAtLeast(0L)
-                    if (!userSeeking) progressBar.progress = ((position.toDouble() / duration.toDouble()) * 1000).toInt().coerceIn(0, 1000)
-                    timeLabel.text = formatTime(position)
-                    endTimeLabel.text = formatTime(duration)
-                }
                 progressHandler.postDelayed(this, 500)
             }
         }
