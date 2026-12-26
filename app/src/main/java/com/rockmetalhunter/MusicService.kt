@@ -126,7 +126,16 @@ class MusicService : MediaSessionService() {
             player.clearMediaItems()
             player.stop()
         } catch (_: Exception) { }
-        pauseAllPlayersAndStopSelf()
+        // Explicitly tear down the session and foreground notification when the
+        // task is swiped away. The Activity may still be bound at this point.
+        try {
+            mediaSession?.release()
+        } catch (_: Exception) { }
+        mediaSession = null
+        try {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } catch (_: Exception) { }
+        stopSelf()
     }
 
     override fun onDestroy() {
