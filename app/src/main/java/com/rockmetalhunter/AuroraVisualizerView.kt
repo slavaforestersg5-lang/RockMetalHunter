@@ -33,6 +33,7 @@ class AuroraVisualizerView(context: Context) : View(context) {
     private var secondaryColor = 0xFF648BFF.toInt()
     var onBeatLevel: ((Float) -> Unit)? = null
     private var bassEnvelope = 0f
+    private var waveformEnvelope = 0f
 
     fun setThemeColors(primary: Int, secondary: Int) {
         primaryColor = primary
@@ -63,6 +64,18 @@ class AuroraVisualizerView(context: Context) : View(context) {
                 setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
                     override fun onWaveFormDataCapture(v: Visualizer, data: ByteArray, samplingRate: Int) {
                         val count = levels.size
+                        var squareTotal = 0f
+                        var peak = 0f
+                        for (i in data.indices) {
+                            val sample = ((data[i].toInt() and 0xFF) - 128) / 128f
+                            val magnitude = kotlin.math.abs(sample)
+                            squareTotal += sample * sample
+                            if (magnitude > peak) peak = magnitude
+                        }
+                        val rms = kotlin.math.sqrt(squareTotal / data.size.coerceAtLeast(1))
+                        val attack = (rms * 4.8f + (peak - waveformEnvelope).coerceAtLeast(0f) * 1.4f).coerceIn(0f, 1f)
+                        waveformEnvelope = max(attack, waveformEnvelope * 0.72f)
+                        post { onBeatLevel?.invoke(waveformEnvelope) }
                         for (i in 0 until count) {
                             val index = i * data.size / count
                             val sample = ((data[index].toInt() and 0xFF) - 128) / 128f
