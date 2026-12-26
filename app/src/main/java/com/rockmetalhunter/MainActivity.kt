@@ -519,7 +519,8 @@ class MainActivity : AppCompatActivity() {
         addDrawerItem("◷  Таймер сну") { showSleepTimerDialog() }
         addDrawerItem("♫  Моя музика") { showLocalLibrary() }
         addDrawerItem("⚙  Оформлення плеєра") { showSkinPicker() }
-        root.addView(drawer, FrameLayout.LayoutParams(drawerWidth, -1, Gravity.START).apply { leftMargin = -drawerWidth })
+        drawer.translationX = -drawerWidth.toFloat()
+        root.addView(drawer, FrameLayout.LayoutParams(drawerWidth, -1, Gravity.START))
         navigationDrawer = drawer
         setContentView(root)
         applySkin()
