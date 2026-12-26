@@ -55,6 +55,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var mainPage: LinearLayout
     private lateinit var resultsPage: LinearLayout
     private lateinit var playerPanel: LinearLayout
+    private var playerPanelBackground: GradientDrawable? = null
     private lateinit var appTitle: TextView
     private lateinit var skinButton: Button
 
@@ -276,6 +277,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(0, 0, 0, dp(3))
         }
         auroraVisualizer = AuroraVisualizerView(this).apply { setPlaying(false) }
+        auroraVisualizer.onBeatLevel = { level -> updatePlayerPulse(level) }
         playerPanel.addView(auroraVisualizer, LinearLayout.LayoutParams(-1, dp(58)).apply {
             leftMargin = dp(18); rightMargin = dp(18); topMargin = dp(2); bottomMargin = dp(2)
         })
@@ -289,26 +291,18 @@ class MainActivity : AppCompatActivity() {
             setTextColor(0xFF91A9BB.toInt())
             setPadding(dp(3), 0, dp(3), 0)
         }
-        val timeRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(timeLabel, LinearLayout.LayoutParams(0, -2, 1f))
-            endTimeLabel = TextView(this@MainActivity).apply {
-                text = "0:00"
-                textSize = 9f
-                typeface = android.graphics.Typeface.MONOSPACE
-                gravity = Gravity.END
-                setTextColor(0xFF91A9BB.toInt())
-                setPadding(dp(3), 0, dp(3), 0)
-            }
-            addView(endTimeLabel, LinearLayout.LayoutParams(0, -2, 1f))
+        endTimeLabel = TextView(this).apply {
+            text = "0:00"
+            textSize = 9f
+            typeface = android.graphics.Typeface.MONOSPACE
+            gravity = Gravity.END
+            setTextColor(0xFF91A9BB.toInt())
+            setPadding(dp(3), 0, dp(3), 0)
         }
-        val controlsSpacer = View(this).apply { minimumHeight = dp(8) }
-        playerPanel.addView(controlsSpacer, LinearLayout.LayoutParams(-1, 0, 1f))
-        playerPanel.addView(timeRow)
         progressBar = SeekBar(this).apply {
             max = 1000
             progress = 0
+            setPadding(dp(2), 0, dp(2), 0)
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onStartTrackingTouch(bar: SeekBar?) { userSeeking = true }
                 override fun onStopTrackingTouch(bar: SeekBar?) {
@@ -321,7 +315,18 @@ class MainActivity : AppCompatActivity() {
         }
         progressBar.progressTintList = android.content.res.ColorStateList.valueOf(0xFF68E3E8.toInt())
         progressBar.thumbTintList = android.content.res.ColorStateList.valueOf(0xFFC2A6FF.toInt())
-        playerPanel.addView(progressBar)
+        val timeRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            addView(timeLabel, LinearLayout.LayoutParams(dp(38), -2))
+            addView(progressBar, LinearLayout.LayoutParams(0, dp(30), 1f))
+            addView(endTimeLabel, LinearLayout.LayoutParams(dp(38), -2))
+        }
+        val controlsSpacer = View(this).apply { minimumHeight = dp(8) }
+        playerPanel.addView(controlsSpacer, LinearLayout.LayoutParams(-1, 0, 1f))
+        playerPanel.addView(timeRow, LinearLayout.LayoutParams(-1, dp(32)).apply {
+            leftMargin = dp(10); rightMargin = dp(10)
+        })
         val playerControls = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER
@@ -1762,16 +1767,24 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun updatePlayerPulse(level: Float) {
+        val pulse = level.coerceIn(0f, 1f)
+        val skin = skins[selectedSkin]
+        val color = android.animation.ArgbEvaluator().evaluate(pulse, skin.border, skin.accent) as Int
+        playerPanelBackground?.setStroke(dp(1f + pulse * 3.2f).coerceAtLeast(dp(1)), color)
+    }
+
     private fun applySkin() {
         if (!::mainPage.isInitialized || !::resultsPage.isInitialized || !::playerPanel.isInitialized) return
         val skin = skins[selectedSkin]
         mainPage.setBackgroundColor(skin.background)
         resultsPage.setBackgroundColor(skin.background)
-        playerPanel.background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+        playerPanelBackground = GradientDrawable(GradientDrawable.Orientation.TL_BR,
             intArrayOf(skin.panelTop, skin.panelBottom, skin.background)).apply {
             cornerRadius = dp(30).toFloat()
             setStroke(dp(1), skin.border)
         }
+        playerPanel.background = playerPanelBackground
         appTitle.setTextColor(skin.accent)
         status.setTextColor(skin.muted)
         nowPlaying.setTextColor(skin.accent)
