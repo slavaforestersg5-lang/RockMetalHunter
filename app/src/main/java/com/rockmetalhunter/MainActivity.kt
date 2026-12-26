@@ -162,7 +162,15 @@ class MainActivity : AppCompatActivity() {
                 if (actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) {
                     showingFavorites = false
                     showingHistory = false
-                    search(text.toString().trim().ifBlank { selectedGenre })
+                    val query = text.toString().trim().ifBlank { selectedGenre }
+                    // Switch to the results page immediately when Search is pressed,
+                    // without waiting for the network requests to finish.
+                    (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                        .hideSoftInputFromWindow(windowToken, 0)
+                    horizontalPages.post {
+                        horizontalPages.smoothScrollTo(horizontalPages.width, 0)
+                    }
+                    search(query, autoNavigate = false)
                     true
                 } else false
             }
