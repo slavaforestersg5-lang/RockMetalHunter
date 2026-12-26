@@ -394,10 +394,6 @@ class MainActivity : AppCompatActivity() {
         playerPanel.addView(playbackModes)
         // Let the player panel use the remaining viewport height.
         mainPage.addView(playerPanel, LinearLayout.LayoutParams(-1, 0, 1f))
-        val playerActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        playerActions.addView(Button(this).apply { text = "☷ ЧЕРГА"; textSize = 10f; isAllCaps = false; minHeight = dp(32); setPadding(0, 0, 0, 0); setOnClickListener { showPlaybackQueue() } }, LinearLayout.LayoutParams(0, dp(34), 1f).apply { rightMargin = dp(4) })
-        playerActions.addView(Button(this).apply { text = "⛶ НА ВЕСЬ ЕКРАН"; textSize = 10f; isAllCaps = false; minHeight = dp(32); setPadding(0, 0, 0, 0); setOnClickListener { showFullPlayerDialog() } }, LinearLayout.LayoutParams(0, dp(34), 1f).apply { leftMargin = dp(4) })
-        mainPage.addView(playerActions)
         resultsPage = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(18, 20, 18, 16)
@@ -1019,11 +1015,52 @@ class MainActivity : AppCompatActivity() {
             }
             buttons.addView(play, LinearLayout.LayoutParams(0, -2, 1f))
             buttons.addView(favorite, LinearLayout.LayoutParams(0, -2, 1f))
+            val queueButton = Button(this).apply {
+                text = "＋"
+                textSize = 23f
+                isAllCaps = false
+                minWidth = dp(42)
+                minHeight = dp(46)
+                setPadding(0, 0, 0, dp(2))
+                background = roundedBackground(0xFF142638.toInt(), 0xFF4A91A5.toInt())
+                contentDescription = "Додати до черги відтворення"
+                setOnClickListener {
+                    val p = controller
+                    if (p == null) {
+                        Toast.makeText(this@MainActivity, "Програвач ще підключається", Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
+                    try {
+                        if (playbackQueue.any { it.id == track.id }) {
+                            Toast.makeText(this@MainActivity, "Трек уже є в черзі", Toast.LENGTH_SHORT).show()
+                        } else {
+                            val mediaItem = MediaItem.Builder()
+                                .setMediaId(track.id)
+                                .setUri(track.preview)
+                                .setMediaMetadata(
+                                    MediaMetadata.Builder()
+                                        .setTitle(track.name)
+                                        .setArtist(track.artist)
+                                        .setAlbumTitle(track.album)
+                                        .setArtworkUri(if (track.artwork.isNotBlank()) Uri.parse(track.artwork) else null)
+                                        .build()
+                                )
+                                .build()
+                            p.addMediaItem(mediaItem)
+                            playbackQueue = playbackQueue + track
+                            Toast.makeText(this@MainActivity, "Додано до черги: " + track.name, Toast.LENGTH_SHORT).show()
+                        }
+                    } catch (e: Exception) {
+                        status.text = "Не вдалося додати до черги: " + (e.localizedMessage ?: "помилка")
+                    }
+                }
+            }
             details.addView(label)
             details.addView(artist)
             details.addView(buttons)
             row.addView(thumbnail)
             row.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(queueButton, LinearLayout.LayoutParams(dp(42), dp(48)).apply { leftMargin = dp(6) })
             val params = LinearLayout.LayoutParams(-1, -2).apply {
                 bottomMargin = dp(9)
             }
