@@ -210,8 +210,14 @@ class MainActivity : AppCompatActivity() {
             contentDescription = "Обкладинка альбому"
         }
         val compactCoverHeight = (resources.configuration.screenHeightDp * 0.42f).toInt().coerceIn(210, 350)
-        playerPanel.addView(coverImage, LinearLayout.LayoutParams(-1, dp(compactCoverHeight)).apply {
-            // Align artwork exactly with the player panel side guides; no overspill.
+        // A clipping viewport keeps every artwork bitmap inside the thin side guides.
+        val coverViewport = FrameLayout(this).apply {
+            clipChildren = true
+            clipToPadding = true
+            setPadding(dp(1), 0, dp(1), 0)
+        }
+        coverViewport.addView(coverImage, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        playerPanel.addView(coverViewport, LinearLayout.LayoutParams(-1, dp(compactCoverHeight)).apply {
             leftMargin = 0; rightMargin = 0; bottomMargin = dp(2)
         })
         playerTrackTitle = TextView(this).apply {
