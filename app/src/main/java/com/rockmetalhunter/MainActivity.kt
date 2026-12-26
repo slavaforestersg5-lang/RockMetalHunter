@@ -2002,6 +2002,13 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        // A task removed from Recents is not guaranteed to have isFinishing=true.
+        // Always release the MediaController so MusicService can fully shut down.
+        controllerFuture?.let {
+            try { MediaController.releaseFuture(it) } catch (_: Exception) { }
+        }
+        controllerFuture = null
+        controller = null
         if (isFinishing) {
             stopService(android.content.Intent(this, MusicService::class.java))
         }
