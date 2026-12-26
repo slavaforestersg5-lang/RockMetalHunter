@@ -2,6 +2,7 @@ package com.rockmetalhunter
 
 import android.Manifest
 import android.content.Context
+import android.media.AudioManager
 import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Handler
@@ -90,6 +91,7 @@ class MainActivity : AppCompatActivity() {
     private val progressHandler = Handler(Looper.getMainLooper())
     private var progressTask: Runnable? = null
     private var userSeeking = false
+    private var coverGestureVolumeRemainder = 0f
     private var coverRequestId = 0L
     private val coverMemoryCache = object : LruCache<String, android.graphics.Bitmap>(8 * 1024 * 1024) {
         override fun sizeOf(key: String, value: android.graphics.Bitmap): Int = value.byteCount
@@ -274,6 +276,49 @@ class MainActivity : AppCompatActivity() {
             adjustViewBounds = false
             elevation = 0f
             contentDescription = "Обкладинка альбому"
+        }
+        // Cover gestures: swipe vertically to change media volume, single tap to pause,
+        // and double tap to resume playback.
+        val coverGestureDetector = android.view.GestureDetector(this, object : android.view.GestureDetector.SimpleOnGestureListener() {
+            override fun onDown(e: android.view.MotionEvent): Boolean = true
+
+            override fun onScroll(
+                e1: android.view.MotionEvent?,
+                e2: android.view.MotionEvent,
+                distanceX: Float,
+                distanceY: Float
+            ): Boolean {
+                coverGestureVolumeRemainder += distanceY
+                val stepSize = dp(22).toFloat().coerceAtLeast(1f)
+                val steps = (coverGestureVolumeRemainder / stepSize).toInt()
+                if (steps != 0) {
+                    val audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+                    val current = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                    val maximum = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                    audioManager.setStreamVolume(
+                        AudioManager.STREAM_MUSIC,
+                        (current + steps).coerceIn(0, maximum),
+                        0
+                    )
+                    coverGestureVolumeRemainder -= steps * stepSize
+                }
+                return true
+            }
+
+            override fun onSingleTapConfirmed(e: android.view.MotionEvent): Boolean {
+                controller?.pause()
+                return true
+            }
+
+            override fun onDoubleTap(e: android.view.MotionEvent): Boolean {
+                controller?.play()
+                return true
+            }
+        })
+        coverImage.setOnTouchListener { _, event ->
+            if (event.action == android.view.MotionEvent.ACTION_DOWN) coverGestureVolumeRemainder = 0f
+            coverGestureDetector.onTouchEvent(event)
+            true
         }
         val compactCoverHeight = (resources.configuration.screenHeightDp * 0.42f).toInt().coerceIn(210, 350)
         // A clipping viewport keeps every artwork bitmap inside the thin side guides.
