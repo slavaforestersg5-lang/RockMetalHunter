@@ -1554,34 +1554,28 @@ class MainActivity : AppCompatActivity() {
                         return@setOnClickListener
                     }
                     try {
-                        // The currently playing item is not an upcoming queue entry.
-                        // Only block a duplicate if the same track is already waiting later.
-                        val currentIndex = p.currentMediaItemIndex
-                        val alreadyQueued = (currentIndex + 1 until p.mediaItemCount).any {
-                            p.getMediaItemAt(it).mediaId == track.id
-                        }
-                        if (alreadyQueued) {
-                            Toast.makeText(this@MainActivity, "Трек уже є в черзі", Toast.LENGTH_SHORT).show()
+                        // Always append the selected track. Media3 may retain timeline
+                        // entries from the active source, so ID-based duplicate checks can
+                        // incorrectly reject a track that is not visible in the queue UI.
+                        val mediaItem = MediaItem.Builder()
+                            .setMediaId(track.id)
+                            .setUri(track.preview)
+                            .setMediaMetadata(
+                                MediaMetadata.Builder()
+                                    .setTitle(track.name)
+                                    .setArtist(track.artist)
+                                    .setAlbumTitle(track.album)
+                                    .setArtworkUri(if (track.artwork.isNotBlank()) Uri.parse(track.artwork) else null)
+                                    .build()
+                            )
+                            .build()
+                        if (p.mediaItemCount == 0) {
+                            p.setMediaItem(mediaItem)
+                            p.prepare()
+                            p.play()
                         } else {
-                            val mediaItem = MediaItem.Builder()
-                                .setMediaId(track.id)
-                                .setUri(track.preview)
-                                .setMediaMetadata(
-                                    MediaMetadata.Builder()
-                                        .setTitle(track.name)
-                                        .setArtist(track.artist)
-                                        .setAlbumTitle(track.album)
-                                        .setArtworkUri(if (track.artwork.isNotBlank()) Uri.parse(track.artwork) else null)
-                                        .build()
-                                )
-                                .build()
-                            if (p.mediaItemCount == 0) {
-                                p.setMediaItem(mediaItem)
-                                p.prepare()
-                                p.play()
-                            } else {
-                                p.addMediaItem(mediaItem)
-                            }
+                            p.addMediaItem(mediaItem)
+                        }
                             // Rebuild the UI queue from Media3's actual timeline so it
                             // cannot drift out of sync with the player.
                             val knownTracks = (playbackQueue + currentTracks + tracks + localLibrary.values +
