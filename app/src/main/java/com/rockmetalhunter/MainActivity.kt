@@ -37,7 +37,7 @@ import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 
-private data class Track(val id: String, val name: String, val artist: String, val preview: String, val artwork: String, val album: String = "")
+private data class Track(val id: String, val name: String, val artist: String, val preview: String, val artwork: String, val album: String = "", val source: String = "Локальна музика")
 
 
 private data class PlayerSkin(
@@ -449,11 +449,20 @@ class MainActivity : AppCompatActivity() {
             setPadding(4, 8, 4, 14)
         }
         resultsHeader.addView(resultsHeading, LinearLayout.LayoutParams(0, -2, 1f))
+        val sourcesSettingsButton = Button(this).apply {
+            text = "⚙"
+            textSize = 20f
+            isAllCaps = false
+            minWidth = dp(44)
+            contentDescription = "Налаштування музичних джерел"
+            setOnClickListener { showMusicSourcesSettings() }
+        }
+        resultsHeader.addView(sourcesSettingsButton, LinearLayout.LayoutParams(dp(44), dp(44)))
         resultsPage.addView(resultsHeader)
         results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         resultsPage.addView(results, LinearLayout.LayoutParams(-1, -2))
         val note = TextView(this).apply {
-            text = "Короткі фрагменти з каталогу Apple. Повні треки та завантаження офлайн залежать від доступних музичних джерел."
+            text = "Пошук повних аудіотреків: Audius, Jamendo та Internet Archive. Apple 30-секундні прев’ю не додаються до цього списку."
             setTextColor(0xFFAAAAAA.toInt()); textSize = 12f; setPadding(0, 12, 0, 12)
         }
         resultsPage.addView(note)
@@ -607,35 +616,149 @@ class MainActivity : AppCompatActivity() {
 
     private fun search(genre: String, autoNavigate: Boolean = true) {
         showingFavorites = false
-        status.text = "Шукаю: " + genre + "…"
+        showingHistory = false
+        status.text = "Шукаю повні треки: " + genre + "…"
         results.removeAllViews()
         executor.execute {
-            try {
-                val term = URLEncoder.encode(genre, "UTF-8")
-                val connection = (URL("https://itunes.apple.com/search?term=" + term + "&entity=song&limit=100").openConnection() as HttpURLConnection).apply { connectTimeout = 12000; readTimeout = 12000; requestMethod = "GET" }
-                val body = connection.inputStream.bufferedReader().use { it.readText() }
-                connection.disconnect()
-                val array = JSONObject(body).getJSONArray("results")
-                val tracks = ArrayList<Track>()
-                for (i in 0 until array.length()) {
-                    val item = array.getJSONObject(i)
-                    if (!item.has("previewUrl")) continue
-                    val artwork = item.optString("artworkUrl100", "").replace("100x100bb", "600x600bb")
-                    tracks.add(Track(item.optString("trackId", item.optString("previewUrl")), item.optString("trackName", "Невідомий трек"), item.optString("artistName", "Невідомий виконавець"), item.optString("previewUrl"), artwork))
+            val tracks = LinkedHashMap<String, Track>()
+            val errors = ArrayList<String>()
+            try { searchAudius(genre).forEach { tracks[it.id] = it } } catch (_: Exception) { errors.add("Audius") }
+            try { searchJamendo(genre).forEach { tracks[it.id] = it } } catch (_: Exception) { errors.add("Jamendo") }
+            try { searchInternetArchive(genre).forEach { tracks[it.id] = it } } catch (_: Exception) { errors.add("Archive") }
+            val found = tracks.values.toList()
+            runOnUiThread {
+                currentTracks = found
+                status.text = if (found.isNotEmpty()) {
+                    "Повних треків: ${found.size}" + if (errors.isNotEmpty()) " • недоступні: ${errors.joinToString()}" else ""
+                } else {
+                    "Повних треків не знайдено. Перевір налаштування джерел або спробуй інший запит."
                 }
-                runOnUiThread {
-                    currentTracks = tracks
-                    status.text = "Знайдено фрагментів: " + tracks.size
-                    renderTracks(tracks)
-                    if (autoNavigate) {
-                        horizontalPages.post { horizontalPages.smoothScrollTo(horizontalPages.width, 0) }
-                    }
-                    if (tracks.isEmpty()) status.text = "Фрагментів не знайдено. Спробуй інший жанр."
-                }
-            } catch (e: Exception) { runOnUiThread { status.text = "Помилка пошуку. Перевір інтернет і спробуй ще раз." } }
+                renderTracks(found)
+                if (autoNavigate) horizontalPages.post { horizontalPages.smoothScrollTo(horizontalPages.width, 0) }
+            }
         }
     }
 
+    private fun fetchSourceJson(url: String, headers: Map<String, String> = emptyMap()): JSONObject {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 10000
+            readTimeout = 15000
+            requestMethod = "GET"
+            instanceFollowRedirects = true
+            setRequestProperty("Accept", "application/json")
+            headers.forEach { (key, value) -> setRequestProperty(key, value) }
+        }
+        try {
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+            if (code !in 200..299) throw IllegalStateException("HTTP $code")
+            return JSONObject(body)
+        } finally { connection.disconnect() }
+    }
+
+    private fun searchAudius(query: String): List<Track> {
+        val term = URLEncoder.encode(query, "UTF-8")
+        val root = fetchSourceJson("https://api.audius.co/v1/tracks/search?query=$term&limit=50")
+        val data = root.optJSONArray("data") ?: return emptyList()
+        val found = ArrayList<Track>()
+        for (i in 0 until data.length()) {
+            val item = data.optJSONObject(i) ?: continue
+            val id = item.optString("id")
+            val name = item.optString("title")
+            if (id.isBlank() || name.isBlank() || item.optInt("duration", 0) < 90) continue
+            val artworkObj = item.optJSONObject("artwork")
+            val artwork = artworkObj?.optString("480x480", "")?.ifBlank { artworkObj.optString("150x150", "") }.orEmpty()
+            val artist = item.optJSONObject("user")?.optString("name", "Audius") ?: "Audius"
+            val stream = "https://api.audius.co/v1/tracks/${URLEncoder.encode(id, "UTF-8")}/stream"
+            found.add(Track("audius:$id", name, artist, stream, artwork, item.optString("album"), "Audius"))
+        }
+        return found
+    }
+
+    private fun searchJamendo(query: String): List<Track> {
+        val clientId = getSharedPreferences("rockmetal", MODE_PRIVATE).getString("jamendo_client_id", "").orEmpty().trim()
+        if (clientId.isBlank()) return emptyList()
+        val term = URLEncoder.encode(query, "UTF-8")
+        val root = fetchSourceJson("https://api.jamendo.com/v3.0/tracks/?client_id=${URLEncoder.encode(clientId, "UTF-8")}&format=json&limit=50&search=$term&audioformat=mp32")
+        val data = root.optJSONArray("results") ?: return emptyList()
+        val found = ArrayList<Track>()
+        for (i in 0 until data.length()) {
+            val item = data.optJSONObject(i) ?: continue
+            val id = item.optString("id")
+            val audio = item.optString("audio")
+            val name = item.optString("name")
+            if (id.isBlank() || audio.isBlank() || name.isBlank() || item.optInt("duration", 0) < 90) continue
+            found.add(Track("jamendo:$id", name, item.optString("artist_name", "Jamendo"), audio,
+                item.optString("album_image", item.optString("image", "")), item.optString("album_name"), "Jamendo"))
+        }
+        return found
+    }
+
+    private fun searchInternetArchive(query: String): List<Track> {
+        val term = URLEncoder.encode(query, "UTF-8")
+        val searchUrl = "https://archive.org/advancedsearch.php?q=mediatype%3Aaudio%20AND%20(title%3A($term)%20OR%20creator%3A($term))&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=creator&rows=8&page=1&output=json"
+        val docs = fetchSourceJson(searchUrl).optJSONObject("response")?.optJSONArray("docs") ?: return emptyList()
+        val found = ArrayList<Track>()
+        for (i in 0 until docs.length()) {
+            val doc = docs.optJSONObject(i) ?: continue
+            val identifier = doc.optString("identifier")
+            if (identifier.isBlank()) continue
+            try {
+                val metadata = fetchSourceJson("https://archive.org/metadata/${URLEncoder.encode(identifier, "UTF-8")}")
+                val files = metadata.optJSONArray("files") ?: continue
+                var audioFile = ""
+                for (j in 0 until files.length()) {
+                    val file = files.optJSONObject(j) ?: continue
+                    val fileName = file.optString("name")
+                    val format = file.optString("format")
+                    if (fileName.endsWith(".mp3", true) && !fileName.contains("__") &&
+                        (format.contains("mp3", true) || format.contains("mpeg", true))) {
+                        audioFile = fileName
+                        break
+                    }
+                }
+                if (audioFile.isBlank()) continue
+                val encodedFile = URLEncoder.encode(audioFile, "UTF-8").replace("+", "%20")
+                val audioUrl = "https://archive.org/download/${URLEncoder.encode(identifier, "UTF-8")}/$encodedFile"
+                val title = doc.optString("title", identifier)
+                val artist = doc.optString("creator", "Internet Archive")
+                found.add(Track("archive:$identifier:$audioFile", title, artist, audioUrl, "", "", "Internet Archive"))
+            } catch (_: Exception) { }
+        }
+        return found
+    }
+
+    private fun showMusicSourcesSettings() {
+        val prefs = getSharedPreferences("rockmetal", MODE_PRIVATE)
+        val field = EditText(this).apply {
+            hint = "Jamendo Client ID (необов'язково)"
+            setSingleLine(true)
+            setText(prefs.getString("jamendo_client_id", ""))
+            setPadding(dp(14), dp(12), dp(14), dp(12))
+        }
+        val note = TextView(this).apply {
+            text = "Audius та Internet Archive працюють без ключа. Для Jamendo потрібен власний безкоштовний Client ID з developer.jamendo.com. SoundCloud вимагає OAuth-доступ, тому без токена його API не дозволяє пошук і відтворення."
+            textSize = 13f
+            setTextColor(0xFFCCCCCC.toInt())
+            setPadding(0, dp(8), 0, dp(8))
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(4), dp(20), 0)
+            addView(note)
+            addView(field)
+        }
+        AlertDialog.Builder(this)
+            .setTitle("Музичні джерела")
+            .setView(content)
+            .setPositiveButton("ЗБЕРЕГТИ") { _, _ ->
+                prefs.edit().putString("jamendo_client_id", field.text.toString().trim()).apply()
+                Toast.makeText(this, "Налаштування джерел збережено", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("ЗАКРИТИ", null)
+            .show()
+    }
 
     private fun circleButtonBackground(color: Int): GradientDrawable = GradientDrawable().apply {
         shape = GradientDrawable.OVAL
@@ -1041,7 +1164,7 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(0xFF83E9F2.toInt())
             }
             val artist = TextView(this).apply {
-                text = track.artist
+                text = track.artist + " • " + track.source
                 textSize = 13f
                 maxLines = 1
                 setTextColor(0xFFBDBDBD.toInt())
