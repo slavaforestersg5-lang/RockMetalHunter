@@ -1771,7 +1771,7 @@ class MainActivity : AppCompatActivity() {
         val pulse = level.coerceIn(0f, 1f)
         val skin = skins[selectedSkin]
         val color = android.animation.ArgbEvaluator().evaluate(pulse, skin.border, skin.accent) as Int
-        playerPanelBackground?.setStroke(dp(1f + pulse * 3.2f).coerceAtLeast(dp(1)), color)
+        playerPanelBackground?.setStroke(dp(1 + (pulse * 3.2f).toInt()).coerceAtLeast(dp(1)), color)
     }
 
     private fun applySkin() {
