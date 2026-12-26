@@ -202,10 +202,12 @@ class MainActivity : AppCompatActivity() {
         }
         playerPanel.addView(audioInfoTicker, LinearLayout.LayoutParams(-1, dp(30)))
         coverImage = ImageView(this).apply {
-            // Artwork fills the available width without a frame or card background.
-            background = null
+            // Show the complete album artwork with its original proportions.
+            // Any unused side space stays black instead of cropping the image.
+            setBackgroundColor(Color.BLACK)
             clipToOutline = false
-            scaleType = ImageView.ScaleType.CENTER_CROP
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = false
             elevation = 0f
             contentDescription = "Обкладинка альбому"
         }
