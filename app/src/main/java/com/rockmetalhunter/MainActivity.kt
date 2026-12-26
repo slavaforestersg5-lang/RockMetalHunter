@@ -1988,6 +1988,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        // A real app exit stops the playback service and clears its media notification.
+        // Backgrounding/minimizing does not finish the activity and keeps playback alive.
+        if (isFinishing) {
+            try { controller?.stop() } catch (_: Exception) { }
+            stopService(android.content.Intent(this, MusicService::class.java))
+        }
         controllerFuture?.let { MediaController.releaseFuture(it) }
         progressTask?.let { progressHandler.removeCallbacks(it) }
         progressHandler.removeCallbacksAndMessages(null)
