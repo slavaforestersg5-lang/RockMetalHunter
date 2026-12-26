@@ -1988,13 +1988,19 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        // A real app exit stops the playback service and clears its media notification.
-        // Backgrounding/minimizing does not finish the activity and keeps playback alive.
+        // Release the MediaController binding before stopping the service.
+        // Otherwise MediaSessionService can remain bound and keep its notification alive.
         if (isFinishing) {
             try { controller?.stop() } catch (_: Exception) { }
+        }
+        controllerFuture?.let {
+            try { MediaController.releaseFuture(it) } catch (_: Exception) { }
+        }
+        controllerFuture = null
+        controller = null
+        if (isFinishing) {
             stopService(android.content.Intent(this, MusicService::class.java))
         }
-        controllerFuture?.let { MediaController.releaseFuture(it) }
         progressTask?.let { progressHandler.removeCallbacks(it) }
         progressHandler.removeCallbacksAndMessages(null)
         if (::auroraVisualizer.isInitialized) auroraVisualizer.stopAnimation()
