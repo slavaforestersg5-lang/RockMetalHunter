@@ -346,17 +346,22 @@ class MainActivity : AppCompatActivity() {
             background = circleButtonBackground(0xFF1A3447.toInt()); setTextColor(0xFFD6F7FA.toInt()); minWidth = 0; minHeight = 0; setPadding(0, 0, 0, 0)
             setOnClickListener { controller?.let { if (it.hasNextMediaItem()) it.seekToNextMediaItem() } }
         }
-        playerControls.addView(previousButton, LinearLayout.LayoutParams(dp(42), dp(42)).apply { rightMargin = dp(18) })
-        playerControls.addView(playPauseButton, LinearLayout.LayoutParams(dp(58), dp(58)))
-        playerControls.addView(nextButton, LinearLayout.LayoutParams(dp(42), dp(42)).apply { leftMargin = dp(18) })
+        playerControls.addView(shuffleButton, LinearLayout.LayoutParams(dp(36), dp(36)).apply { rightMargin = dp(5) })
+        playerControls.addView(previousButton, LinearLayout.LayoutParams(dp(50), dp(50)).apply { rightMargin = dp(7) })
+        playerControls.addView(playPauseButton, LinearLayout.LayoutParams(dp(68), dp(68)))
+        playerControls.addView(nextButton, LinearLayout.LayoutParams(dp(50), dp(50)).apply { leftMargin = dp(7) })
+        playerControls.addView(repeatButton, LinearLayout.LayoutParams(dp(36), dp(36)).apply { leftMargin = dp(5) })
         playerPanel.addView(playerControls)
         shuffleButton = Button(this).apply {
             isAllCaps = false
-            text = "⤨  ПЕРЕМІШУВАННЯ  ВИМК."
-            textSize = 11f
+            text = "🔀"
+            textSize = 17f
+            contentDescription = "Перемішування вимкнено"
+            minWidth = 0
+            minHeight = 0
             setTextColor(0xFFE8DDE3.toInt())
-            background = roundedBackground(0xFF142638.toInt(), 0xFF376A80.toInt())
-            setPadding(dp(8), dp(5), dp(8), dp(5))
+            background = circleButtonBackground(0xFF142638.toInt())
+            setPadding(0, 0, 0, 0)
             stateListAnimator = null
             setOnClickListener {
                 controller?.let { p ->
@@ -367,11 +372,14 @@ class MainActivity : AppCompatActivity() {
         }
         repeatButton = Button(this).apply {
             isAllCaps = false
-            text = "↻  ПОВТОР  ВИМК."
-            textSize = 11f
+            text = "↻"
+            textSize = 19f
+            contentDescription = "Повтор вимкнено"
+            minWidth = 0
+            minHeight = 0
             setTextColor(0xFFE8DDE3.toInt())
-            background = roundedBackground(0xFF29242D.toInt(), 0xFF51404B.toInt())
-            setPadding(dp(8), dp(5), dp(8), dp(5))
+            background = circleButtonBackground(0xFF29242D.toInt())
+            setPadding(0, 0, 0, 0)
             stateListAnimator = null
             setOnClickListener {
                 controller?.let { p ->
@@ -384,14 +392,6 @@ class MainActivity : AppCompatActivity() {
                 } ?: run { status.text = "Програвач ще підключається" }
             }
         }
-        val playbackModes = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER
-            setPadding(0, dp(2), 0, 0)
-        }
-        playbackModes.addView(shuffleButton, LinearLayout.LayoutParams(0, dp(32), 1f).apply { rightMargin = dp(4) })
-        playbackModes.addView(repeatButton, LinearLayout.LayoutParams(0, dp(32), 1f).apply { leftMargin = dp(4) })
-        playerPanel.addView(playbackModes)
         // Let the player panel use the remaining viewport height.
         mainPage.addView(playerPanel, LinearLayout.LayoutParams(-1, 0, 1f))
         resultsPage = LinearLayout(this).apply {
@@ -663,16 +663,24 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateShuffleButton(enabled: Boolean) {
         if (!::shuffleButton.isInitialized) return
-        shuffleButton.text = if (enabled) "🔀 ПЕРЕМІШУВАННЯ: УВІМК." else "🔀 ПЕРЕМІШУВАННЯ: ВИМК."
+        shuffleButton.text = "🔀"
+        shuffleButton.contentDescription = if (enabled) "Перемішування увімкнено" else "Перемішування вимкнено"
+        shuffleButton.alpha = if (enabled) 1f else 0.62f
     }
 
     private fun updateRepeatButton(mode: Int) {
         if (!::repeatButton.isInitialized) return
         repeatButton.text = when (mode) {
-            Player.REPEAT_MODE_ALL -> "🔁 ПОВТОР: УСІ ТРЕКИ"
-            Player.REPEAT_MODE_ONE -> "🔂 ПОВТОР: ОДИН ТРЕК"
-            else -> "🔁 ПОВТОР: ВИМК."
+            Player.REPEAT_MODE_ALL -> "🔁"
+            Player.REPEAT_MODE_ONE -> "🔂"
+            else -> "↻"
         }
+        repeatButton.contentDescription = when (mode) {
+            Player.REPEAT_MODE_ALL -> "Повтор усіх треків"
+            Player.REPEAT_MODE_ONE -> "Повтор одного треку"
+            else -> "Повтор вимкнено"
+        }
+        repeatButton.alpha = if (mode == Player.REPEAT_MODE_OFF) 0.62f else 1f
     }
 
     private fun showFullPlayerDialog() {
