@@ -68,6 +68,8 @@ class MainActivity : AppCompatActivity() {
     private var navigationDrawer: View? = null
     private var navigationScrim: View? = null
     private var radioDrawer: LinearLayout? = null
+    private var radioStations: List<RadioStation> = emptyList()
+    private var currentRadioStationIndex: Int = -1
 
     private var uiScale = 1f
     private val genres = listOf("Hard Rock", "Heavy Metal", "Death Metal", "Black Metal", "Power Metal", "Nu Metal", "Metalcore", "Alternative Rock")
@@ -410,7 +412,11 @@ class MainActivity : AppCompatActivity() {
         val previousButton = Button(this).apply {
             text = "⏮"; textSize = 21f; isAllCaps = false
             background = circleButtonBackground(0xFF1A3447.toInt()); setTextColor(0xFFD6F7FA.toInt()); minWidth = 0; minHeight = 0; setPadding(0, 0, 0, 0); stateListAnimator = null
-            setOnClickListener { controller?.let { if (it.hasPreviousMediaItem()) it.seekToPreviousMediaItem() } }
+            setOnClickListener {
+                val p = controller
+                if (p?.currentMediaItem?.mediaId?.startsWith("radio:") == true) switchRadioStation(-1)
+                else p?.let { if (it.hasPreviousMediaItem()) it.seekToPreviousMediaItem() }
+            }
         }
         playPauseButton = Button(this).apply {
             text = "▶"; textSize = 27f; isAllCaps = false
@@ -424,7 +430,11 @@ class MainActivity : AppCompatActivity() {
         val nextButton = Button(this).apply {
             text = "⏭"; textSize = 21f; isAllCaps = false
             background = circleButtonBackground(0xFF1A3447.toInt()); setTextColor(0xFFD6F7FA.toInt()); minWidth = 0; minHeight = 0; setPadding(0, 0, 0, 0)
-            setOnClickListener { controller?.let { if (it.hasNextMediaItem()) it.seekToNextMediaItem() } }
+            setOnClickListener {
+                val p = controller
+                if (p?.currentMediaItem?.mediaId?.startsWith("radio:") == true) switchRadioStation(1)
+                else p?.let { if (it.hasNextMediaItem()) it.seekToNextMediaItem() }
+            }
         }
         shuffleButton = Button(this).apply {
             isAllCaps = false
@@ -644,7 +654,7 @@ class MainActivity : AppCompatActivity() {
             isFillViewport = false
             addView(radioList)
         }
-        val stations = listOf(
+        radioStations = listOf(
             RadioStation("Radio ROKS", "Україна", "Rock", "https://online.radioroks.ua/RadioROKS_HD"),
             RadioStation("Український рок", "Україна", "Ukrainian Rock", "https://online.radioroks.ua/RadioROKS_Ukr_HD"),
             RadioStation("Новий рок", "Україна", "New Rock", "https://online.radioroks.ua/RadioROKS_NewRock_HD"),
@@ -654,7 +664,7 @@ class MainActivity : AppCompatActivity() {
             RadioStation("Metal Detector", "США", "Heavy / Extreme Metal", "https://ice5.somafm.com/metal-128-mp3"),
             RadioStation("True Black Metal Radio", "Міжнародне", "Black Metal", "https://trueblackmetalradio.com:8000/radio")
         )
-        stations.forEach { station ->
+        radioStations.forEach { station ->
             val stationButton = Button(this).apply {
                 text = "▶  ${station.name}\n     ${station.country} • ${station.genre}"
                 textSize = 11f
@@ -1115,7 +1125,10 @@ class MainActivity : AppCompatActivity() {
         }
         controls.addView(Button(this).apply {
             text = "⏮"; textSize = 22f; isAllCaps = false
-            setOnClickListener { if (p.hasPreviousMediaItem()) p.seekToPreviousMediaItem() }
+            setOnClickListener {
+                if (p.currentMediaItem?.mediaId?.startsWith("radio:") == true) switchRadioStation(-1)
+                else if (p.hasPreviousMediaItem()) p.seekToPreviousMediaItem()
+            }
         }, LinearLayout.LayoutParams(0, dp(64), 1f))
         val fullPlay = Button(this).apply {
             text = if (p.isPlaying) "⏸" else "▶"
@@ -1129,7 +1142,10 @@ class MainActivity : AppCompatActivity() {
         controls.addView(fullPlay, LinearLayout.LayoutParams(0, dp(64), 1.3f))
         controls.addView(Button(this).apply {
             text = "⏭"; textSize = 22f; isAllCaps = false
-            setOnClickListener { if (p.hasNextMediaItem()) p.seekToNextMediaItem() }
+            setOnClickListener {
+                if (p.currentMediaItem?.mediaId?.startsWith("radio:") == true) switchRadioStation(1)
+                else if (p.hasNextMediaItem()) p.seekToNextMediaItem()
+            }
         }, LinearLayout.LayoutParams(0, dp(64), 1f))
         page.addView(controls)
 
@@ -2146,6 +2162,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun playRadioStation(station: RadioStation) {
+        currentRadioStationIndex = radioStations.indexOfFirst { it.streamUrl == station.streamUrl }
         val player = controller
         if (player == null) {
             Toast.makeText(this, "Плеєр ще запускається. Спробуй трохи пізніше.", Toast.LENGTH_SHORT).show()
@@ -2172,6 +2189,18 @@ class MainActivity : AppCompatActivity() {
         } catch (e: Exception) {
             Toast.makeText(this, "Не вдалося запустити радіостанцію", Toast.LENGTH_LONG).show()
         }
+    }
+
+    private fun switchRadioStation(direction: Int) {
+        if (radioStations.isEmpty()) return
+        val current = currentRadioStationIndex.takeIf { it in radioStations.indices }
+            ?: radioStations.indexOfFirst { it.streamUrl == controller?.currentMediaItem?.localConfiguration?.uri?.toString() }
+        val nextIndex = if (current < 0) {
+            if (direction >= 0) 0 else radioStations.lastIndex
+        } else {
+            (current + direction + radioStations.size) % radioStations.size
+        }
+        playRadioStation(radioStations[nextIndex])
     }
 
     private fun showSkinPicker() {
