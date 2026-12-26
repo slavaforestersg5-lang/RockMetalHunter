@@ -98,7 +98,8 @@ class MainActivity : AppCompatActivity() {
     private var userSeeking = false
     private var coverGestureVolumeRemainder = 0f
     private var coverRequestId = 0L
-    private val coverMemoryCache = object : LruCache<String, android.graphics.Bitmap>(8 * 1024 * 1024) {
+    // Bounded decoded-artwork cache shared by the player and list thumbnails.
+    private val coverMemoryCache = object : LruCache<String, android.graphics.Bitmap>(4 * 1024 * 1024) {
         override fun sizeOf(key: String, value: android.graphics.Bitmap): Int = value.byteCount
     }
     private var controllerFuture: ListenableFuture<MediaController>? = null
@@ -943,6 +944,18 @@ class MainActivity : AppCompatActivity() {
         return java.io.File(directory, "$digest.jpg")
     }
 
+    private fun decodeArtwork(bytes: ByteArray, maxDimension: Int): android.graphics.Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (bounds.outWidth / sample > maxDimension || bounds.outHeight / sample > maxDimension) sample *= 2
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply {
+            inSampleSize = sample
+            inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+        })
+    }
+
     private fun loadCover(imageUrl: String) {
         if (!::coverImage.isInitialized) return
         val requestId = ++coverRequestId
@@ -960,7 +973,14 @@ class MainActivity : AppCompatActivity() {
             try {
                 val cacheFile = artworkCacheFile(imageUrl)
                 var bitmap: android.graphics.Bitmap? = if (cacheFile.exists()) {
-                    BitmapFactory.decodeFile(cacheFile.absolutePath)
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(cacheFile.absolutePath, bounds)
+                    var sample = 1
+                    while (bounds.outWidth / sample > 1200 || bounds.outHeight / sample > 1200) sample *= 2
+                    BitmapFactory.decodeFile(cacheFile.absolutePath, BitmapFactory.Options().apply {
+                        inSampleSize = sample
+                        inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+                    })
                 } else null
                 if (bitmap == null) {
                     connection = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
@@ -970,8 +990,20 @@ class MainActivity : AppCompatActivity() {
                         useCaches = true
                         setRequestProperty("Accept", "image/avif,image/webp,image/*")
                     }
-                    val bytes = connection.inputStream.use { it.readBytes() }
-                    bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    val bytes = connection.inputStream.use { input ->
+                        val output = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(8192)
+                        var total = 0
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > 12 * 1024 * 1024) throw java.io.IOException("Artwork response too large")
+                            output.write(buffer, 0, count)
+                        }
+                        output.toByteArray()
+                    }
+                    bitmap = decodeArtwork(bytes, 1200)
                     if (bitmap != null) {
                         try { cacheFile.writeBytes(bytes) } catch (_: Exception) {}
                     }
@@ -1271,6 +1303,7 @@ class MainActivity : AppCompatActivity() {
     private fun loadTrackThumbnail(imageView: ImageView, artworkUrl: String, trackId: String) {
         imageView.tag = trackId
         val thumbnailUrl = artworkUrl.replace("600x600bb", "100x100bb")
+        coverMemoryCache.get(thumbnailUrl)?.let { cached -> imageView.setImageBitmap(cached); return }
         thumbnailExecutor.execute {
             var connection: HttpURLConnection? = null
             try {
@@ -1279,8 +1312,22 @@ class MainActivity : AppCompatActivity() {
                     readTimeout = 5000
                     instanceFollowRedirects = true
                 }
-                val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) }
+                val bytes = connection.inputStream.use { input ->
+                    val output = java.io.ByteArrayOutputStream()
+                    val buffer = ByteArray(4096)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > 4 * 1024 * 1024) throw java.io.IOException("Thumbnail too large")
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray()
+                }
+                val bitmap = decodeArtwork(bytes, 240)
                 if (bitmap != null) {
+                    coverMemoryCache.put(thumbnailUrl, bitmap)
                     runOnUiThread {
                         if (imageView.tag == trackId) imageView.setImageBitmap(bitmap)
                     }
@@ -2332,6 +2379,12 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        // Returning from background must not reopen the search keyboard.
+        if (::searchInput.isInitialized) {
+            searchInput.clearFocus()
+            (getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager)
+                .hideSoftInputFromWindow(searchInput.windowToken, 0)
+        }
         progressTask?.let { progressHandler.removeCallbacks(it); progressHandler.post(it) }
         if (::auroraVisualizer.isInitialized) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
