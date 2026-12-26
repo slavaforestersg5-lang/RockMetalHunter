@@ -116,27 +116,17 @@ class MusicService : MediaSessionService() {
     }
 
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // Closing the app from Recents is an explicit exit: stop playback and
-        // terminate the media session so Android removes its notification.
+        // The Activity releases its MediaController in onStop before this callback.
+        // Let Media3 stop its foreground notification and service through its
+        // supported lifecycle API; onDestroy then releases the session and player.
         try {
             player.pause()
             player.clearMediaItems()
             player.stop()
         } catch (_: Exception) { }
-        // Explicitly release the session so Media3 removes its system media card.
-        try {
-            mediaSession?.release()
-        } catch (_: Exception) { }
-        mediaSession = null
-        // Media3 normally owns the foreground media notification. On some
-        // Android 11 / MIUI builds the system card can survive session release,
-        // so explicitly remove the service's foreground notification as well.
-        try {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-        } catch (_: Exception) { }
-        stopSelf()
-        super.onTaskRemoved(rootIntent)
+        pauseAllPlayersAndStopSelf()
     }
 
     override fun onDestroy() {
