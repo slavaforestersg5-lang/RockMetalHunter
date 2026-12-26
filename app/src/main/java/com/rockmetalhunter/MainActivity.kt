@@ -189,17 +189,34 @@ class MainActivity : AppCompatActivity() {
             }
         }
         searchRow.addView(searchInput, LinearLayout.LayoutParams(0, dp(42), 1f))
-        val searchButton = Button(this).apply {
-            text = "⌕"
-            textSize = 30f
-            isAllCaps = false
-            gravity = Gravity.CENTER
-            includeFontPadding = false
-            minWidth = dp(44)
-            minHeight = dp(42)
-            setPadding(0, 0, 0, 0)
-            background = roundedBackground(0xFF142638.toInt(), 0xFF4A91A5.toInt())
+        val searchButton = object : View(this) {
+            private val iconPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0xFFEAF7FF.toInt()
+                style = android.graphics.Paint.Style.STROKE
+                strokeWidth = dp(2).toFloat()
+                strokeCap = android.graphics.Paint.Cap.ROUND
+                strokeJoin = android.graphics.Paint.Join.ROUND
+            }
+
+            override fun onDraw(canvas: android.graphics.Canvas) {
+                super.onDraw(canvas)
+                val cx = width / 2f
+                val cy = height / 2f
+                val radius = dp(6).toFloat()
+                canvas.drawCircle(cx - dp(2), cy - dp(2), radius, iconPaint)
+                canvas.drawLine(
+                    cx + dp(2),
+                    cy + dp(2),
+                    cx + dp(8),
+                    cy + dp(8),
+                    iconPaint
+                )
+            }
+        }.apply {
             contentDescription = "Шукати"
+            background = roundedBackground(0xFF142638.toInt(), 0xFF4A91A5.toInt())
+            isClickable = true
+            isFocusable = true
             setOnClickListener {
                 showingFavorites = false
                 showingHistory = false
