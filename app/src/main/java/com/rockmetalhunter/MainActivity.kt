@@ -778,7 +778,11 @@ class MainActivity : AppCompatActivity() {
                 status.text = "Не вдалося підключити програвач: " + (e.localizedMessage ?: "помилка")
             }
         }, ContextCompat.getMainExecutor(this))
-        mainPage.post { search(selectedGenre, autoNavigate = false) }
+        mainPage.post {
+            val hasSavedPlayback = !getSharedPreferences("rockmetal", MODE_PRIVATE)
+                .getString("last_playback", null).isNullOrBlank()
+            if (!hasSavedPlayback) search(selectedGenre, autoNavigate = false)
+        }
     }
 
     private fun search(genre: String, autoNavigate: Boolean = true) {
@@ -2164,15 +2168,38 @@ class MainActivity : AppCompatActivity() {
         val uri = item.localConfiguration?.uri?.toString().orEmpty()
         if (uri.isBlank()) return
         val metadata = item.mediaMetadata
+        val current = track ?: Track(
+            mediaId,
+            metadata.title?.toString().orEmpty(),
+            metadata.artist?.toString().orEmpty(),
+            uri,
+            metadata.artworkUri?.toString().orEmpty(),
+            metadata.albumTitle?.toString().orEmpty(),
+            "Відновлений трек"
+        )
+        val queueToSave = (playbackQueue.ifEmpty { listOf(current) }).toList()
+        val queueJson = JSONArray()
+        queueToSave.forEach { queued ->
+            queueJson.put(JSONObject()
+                .put("id", queued.id)
+                .put("name", queued.name)
+                .put("artist", queued.artist)
+                .put("preview", queued.preview)
+                .put("artwork", queued.artwork)
+                .put("album", queued.album)
+                .put("source", queued.source))
+        }
         val saved = JSONObject()
-            .put("id", track?.id ?: mediaId)
-            .put("name", track?.name ?: metadata.title?.toString().orEmpty())
-            .put("artist", track?.artist ?: metadata.artist?.toString().orEmpty())
-            .put("preview", track?.preview ?: uri)
-            .put("artwork", track?.artwork ?: metadata.artworkUri?.toString().orEmpty())
-            .put("album", track?.album ?: metadata.albumTitle?.toString().orEmpty())
-            .put("source", track?.source ?: "Відновлений трек")
+            .put("id", current.id)
+            .put("name", current.name)
+            .put("artist", current.artist)
+            .put("preview", current.preview)
+            .put("artwork", current.artwork)
+            .put("album", current.album)
+            .put("source", current.source)
             .put("position", player.currentPosition.coerceAtLeast(0L))
+            .put("index", player.currentMediaItemIndex.coerceAtLeast(0))
+            .put("queue", queueJson)
         getSharedPreferences("rockmetal", MODE_PRIVATE).edit()
             .putString("last_playback", saved.toString()).apply()
     }
@@ -2192,24 +2219,62 @@ class MainActivity : AppCompatActivity() {
             val artwork = saved.optString("artwork", "")
             val album = saved.optString("album", "")
             val position = saved.optLong("position", 0L).coerceAtLeast(0L)
-            val metadata = MediaMetadata.Builder()
-                .setTitle(title)
-                .setArtist(artist)
-                .setAlbumTitle(album)
-                .apply { if (artwork.isNotBlank()) setArtworkUri(Uri.parse(artwork)) }
-                .build()
-            val item = MediaItem.Builder()
-                .setMediaId(id)
-                .setUri(uri)
-                .setMediaMetadata(metadata)
-                .build()
-            p.setMediaItem(item, position)
+            val savedQueue = saved.optJSONArray("queue")
+            val restoredQueue = ArrayList<Track>()
+            if (savedQueue != null) {
+                for (i in 0 until savedQueue.length()) {
+                    val item = savedQueue.optJSONObject(i) ?: continue
+                    val trackId = item.optString("id", "")
+                    val trackUri = item.optString("preview", "")
+                    if (trackId.isBlank() || trackUri.isBlank()) continue
+                    restoredQueue.add(Track(
+                        trackId,
+                        item.optString("name", "Невідомий трек"),
+                        item.optString("artist", ""),
+                        trackUri,
+                        item.optString("artwork", ""),
+                        item.optString("album", ""),
+                        item.optString("source", "Відновлений трек")
+                    ))
+                }
+            }
+            if (restoredQueue.isEmpty()) {
+                restoredQueue.add(Track(id, title, artist, uri, artwork, album, saved.optString("source", "Відновлений трек")))
+            }
+            var restoredIndex = saved.optInt("index", restoredQueue.indexOfFirst { it.id == id })
+            if (restoredIndex !in restoredQueue.indices) restoredIndex = restoredQueue.indexOfFirst { it.id == id }.coerceAtLeast(0)
+            // Keep the original source list and current position, not just a single MediaItem.
+            playbackQueue = restoredQueue.toList()
+            currentTracks = restoredQueue.toList()
+            val mediaItems = restoredQueue.map { track ->
+                val metadata = MediaMetadata.Builder()
+                    .setTitle(track.name)
+                    .setArtist(track.artist)
+                    .setAlbumTitle(track.album)
+                    .apply { if (track.artwork.isNotBlank()) setArtworkUri(Uri.parse(track.artwork)) }
+                    .build()
+                MediaItem.Builder()
+                    .setMediaId(track.id)
+                    .setUri(track.preview)
+                    .setMediaMetadata(metadata)
+                    .build()
+            }
+            p.setMediaItems(mediaItems, restoredIndex, position)
             p.prepare()
             nowPlaying.text = "ОСТАННІЙ ТРЕК"
-            playerTrackTitle.text = title
-            playerArtist.text = artist
-            if (artwork.isNotBlank()) loadCover(artwork)
-            Toast.makeText(this, "Відновлено останній трек. Натисни ▶ для продовження.", Toast.LENGTH_LONG).show()
+            playerTrackTitle.text = restoredQueue[restoredIndex].name
+            playerArtist.text = restoredQueue[restoredIndex].artist
+            updateAudioInfo(restoredQueue[restoredIndex])
+            results.removeAllViews()
+            renderTracks(restoredQueue)
+            status.text = "Відновлено список: ${restoredQueue.size} треків"
+            val restoredTrack = restoredQueue[restoredIndex]
+            when {
+                restoredTrack.artwork.isNotBlank() -> loadCover(restoredTrack.artwork)
+                restoredTrack.id.startsWith("local:") -> findLocalAlbumArtwork(restoredTrack)
+                else -> loadCover("")
+            }
+            Toast.makeText(this, "Відновлено останній трек і список відтворення. Натисни ▶ для продовження.", Toast.LENGTH_LONG).show()
         } catch (_: Exception) {
             getSharedPreferences("rockmetal", MODE_PRIVATE).edit().remove("last_playback").apply()
         }
