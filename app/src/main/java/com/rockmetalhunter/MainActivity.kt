@@ -193,9 +193,11 @@ class MainActivity : AppCompatActivity() {
             text = "⌕"
             textSize = 30f
             isAllCaps = false
+            gravity = Gravity.CENTER
+            includeFontPadding = false
             minWidth = dp(44)
             minHeight = dp(42)
-            setPadding(0, 0, 0, dp(3))
+            setPadding(0, 0, 0, 0)
             background = roundedBackground(0xFF142638.toInt(), 0xFF4A91A5.toInt())
             contentDescription = "Шукати"
             setOnClickListener {
