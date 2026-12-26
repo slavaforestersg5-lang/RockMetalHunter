@@ -42,6 +42,8 @@ import java.util.concurrent.TimeUnit
 private data class Track(val id: String, val name: String, val artist: String, val preview: String, val artwork: String, val album: String = "", val source: String = "Локальна музика")
 
 
+private data class RadioStation(val name: String, val country: String, val genre: String, val streamUrl: String)
+
 private data class PlayerSkin(
     val name: String, val background: Int, val panelTop: Int, val panelBottom: Int,
     val accent: Int, val secondary: Int, val button: Int, val border: Int,
@@ -65,6 +67,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var skinButton: Button
     private var navigationDrawer: View? = null
     private var navigationScrim: View? = null
+    private var radioDrawer: LinearLayout? = null
 
     private var uiScale = 1f
     private val genres = listOf("Hard Rock", "Heavy Metal", "Death Metal", "Black Metal", "Power Metal", "Nu Metal", "Metalcore", "Alternative Rock")
@@ -581,6 +584,7 @@ class MainActivity : AppCompatActivity() {
             drawer.addView(item, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(8) })
         }
         addDrawerItem("★  Обране (${favorites.size})") { openFavoritesFromDrawer() }
+        addDrawerItem("📻  Радіо") { openRadioDrawer() }
         addDrawerItem("♫  Еквалайзер") { showEqualizerDialog() }
         addDrawerItem("◷  Таймер сну") { showSleepTimerDialog() }
         addDrawerItem("♫  Моя музика") { showLocalLibrary() }
@@ -588,6 +592,78 @@ class MainActivity : AppCompatActivity() {
         drawer.translationX = -drawerWidth.toFloat()
         root.addView(drawer, FrameLayout.LayoutParams(drawerWidth, -1, Gravity.START))
         navigationDrawer = drawer
+
+        val radioPanel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(18), dp(10), dp(14))
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xFF142638.toInt(), 0xFF080D18.toInt())).apply {
+                setStroke(dp(1), 0xFF4A91A5.toInt())
+                cornerRadii = floatArrayOf(dp(20).toFloat(), dp(20).toFloat(), 0f, 0f,
+                    0f, 0f, dp(20).toFloat(), dp(20).toFloat())
+            }
+            elevation = dp(20).toFloat()
+        }
+        val radioHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        radioHeader.addView(TextView(this).apply {
+            text = "РАДІО"
+            textSize = 18f
+            typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD)
+            setTextColor(0xFF83E9F2.toInt())
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        radioHeader.addView(Button(this).apply {
+            text = "✕"
+            isAllCaps = false
+            minWidth = dp(38)
+            background = roundedBackground(0xFF142638.toInt(), 0xFF4A91A5.toInt())
+            setTextColor(0xFFF7F3F2.toInt())
+            setOnClickListener { closeRadioDrawer() }
+        }, LinearLayout.LayoutParams(dp(38), dp(38)))
+        radioPanel.addView(radioHeader)
+        radioPanel.addView(TextView(this).apply {
+            text = "Українські та світові рок / метал станції"
+            textSize = 10f
+            setTextColor(0xFF9CB9CA.toInt())
+            setPadding(0, dp(3), 0, dp(10))
+        })
+        val radioList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val radioScroll = ScrollView(this).apply {
+            isFillViewport = false
+            addView(radioList)
+        }
+        val stations = listOf(
+            RadioStation("Radio ROKS", "Україна", "Rock", "https://online.radioroks.ua/RadioROKS_HD"),
+            RadioStation("Український рок", "Україна", "Ukrainian Rock", "https://online.radioroks.ua/RadioROKS_Ukr_HD"),
+            RadioStation("Новий рок", "Україна", "New Rock", "https://online.radioroks.ua/RadioROKS_NewRock_HD"),
+            RadioStation("Classic Rock", "Україна", "Classic Rock", "https://online.radioroks.ua/RadioROKS_ClassicRock_HD"),
+            RadioStation("Hard'n'Heavy", "Україна", "Hard Rock / Heavy Metal", "https://online.radioroks.ua/RadioROKS_HardnHeavy_HD"),
+            RadioStation("Рок-балади", "Україна", "Rock Ballads", "https://online.radioroks.ua/RadioROKS_Ballads_HD"),
+            RadioStation("Metal Detector", "США", "Heavy / Extreme Metal", "https://ice5.somafm.com/metal-128-mp3"),
+            RadioStation("True Black Metal Radio", "Міжнародне", "Black Metal", "https://trueblackmetalradio.com:8000/radio")
+        )
+        stations.forEach { station ->
+            val stationButton = Button(this).apply {
+                text = "▶  ${station.name}\n     ${station.country} • ${station.genre}"
+                textSize = 11f
+                isAllCaps = false
+                gravity = Gravity.CENTER_VERTICAL
+                minHeight = dp(58)
+                setPadding(dp(8), dp(5), dp(5), dp(5))
+                background = roundedBackground(0xFF101D2B.toInt(), 0xFF31566D.toInt())
+                setTextColor(0xFFF7F3F2.toInt())
+                setOnClickListener { playRadioStation(station) }
+            }
+            radioList.addView(stationButton, LinearLayout.LayoutParams(-1, dp(58)).apply {
+                bottomMargin = dp(7)
+            })
+        }
+        radioPanel.addView(radioScroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        radioPanel.translationX = resources.displayMetrics.widthPixels.toFloat()
+        root.addView(radioPanel, FrameLayout.LayoutParams(drawerWidth, -1, Gravity.END))
+        radioDrawer = radioPanel
         setContentView(root)
         applySkin()
         horizontalPages.post { horizontalPages.scrollTo(0, 0) }
@@ -2032,9 +2108,60 @@ class MainActivity : AppCompatActivity() {
         val drawer = navigationDrawer ?: return
         val scrim = navigationScrim ?: return
         drawer.animate().translationX(-drawer.width.toFloat()).setDuration(200L).withEndAction {
-            scrim.visibility = View.GONE
+            if ((radioDrawer?.translationX ?: 1f) >= (radioDrawer?.width ?: 0).toFloat()) {
+                scrim.visibility = View.GONE
+            }
         }.start()
         scrim.animate().alpha(0f).setDuration(180L).start()
+    }
+
+    private fun openRadioDrawer() {
+        val panel = radioDrawer ?: return
+        navigationScrim?.let {
+            it.visibility = View.VISIBLE
+            it.animate().alpha(1f).setDuration(180L).start()
+        }
+        panel.animate().translationX(0f).setDuration(240L)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+    }
+
+    private fun closeRadioDrawer() {
+        val panel = radioDrawer ?: return
+        panel.animate().translationX(panel.width.toFloat()).setDuration(200L).withEndAction {
+            if ((navigationDrawer?.translationX ?: -1f) < 0f) {
+                navigationScrim?.visibility = View.GONE
+            }
+        }.start()
+        navigationScrim?.animate()?.alpha(0f)?.setDuration(180L)?.start()
+    }
+
+    private fun playRadioStation(station: RadioStation) {
+        val player = controller
+        if (player == null) {
+            Toast.makeText(this, "Плеєр ще запускається. Спробуй трохи пізніше.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            val metadata = MediaMetadata.Builder()
+                .setTitle(station.name)
+                .setArtist("📻 ${station.country} • ${station.genre}")
+                .build()
+            val item = MediaItem.Builder()
+                .setMediaId("radio:${station.name}")
+                .setUri(station.streamUrl)
+                .setMediaMetadata(metadata)
+                .build()
+            playbackQueue = emptyList()
+            player.setMediaItem(item)
+            player.prepare()
+            player.play()
+            nowPlaying.text = "РАДІО • ${station.name}"
+            closeRadioDrawer()
+            closeNavigationDrawer()
+            Toast.makeText(this, "Ефір: ${station.name}", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Не вдалося запустити радіостанцію", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun showSkinPicker() {
