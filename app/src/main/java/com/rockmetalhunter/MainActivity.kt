@@ -113,6 +113,8 @@ class MainActivity : AppCompatActivity() {
     // Prevent a pending network search from replacing the active library page.
     private var contentRequestId = 0L
     private var playbackQueue = emptyList<Track>()
+    // IDs added manually; these tracks are placed immediately after the current track.
+    private val pendingQueueIds = ArrayList<String>()
     private val favorites = LinkedHashMap<String, Track>()
     private val history = LinkedHashMap<String, Track>()
     private val localLibrary = LinkedHashMap<String, Track>()
@@ -755,6 +757,7 @@ class MainActivity : AppCompatActivity() {
                         Toast.makeText(this@MainActivity, "Не вдалося запустити відтворення", Toast.LENGTH_LONG).show()
                     }
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                        mediaItem?.mediaId?.let { playedId -> pendingQueueIds.remove(playedId) }
                         updatePlaybackTimeVisibility(controller)
                         val title = mediaItem?.mediaMetadata?.title?.toString() ?: "невідомий трек"
                         val artist = mediaItem?.mediaMetadata?.artist?.toString() ?: ""
@@ -1440,16 +1443,17 @@ class MainActivity : AppCompatActivity() {
                 setPadding(dp(10), dp(10), dp(10), dp(10))
                 background = roundedBackground(0xFF132234.toInt(), 0xFF27485D.toInt())
             }
+            val queuedNumber = pendingQueueIds.indexOf(track.id).takeIf { it >= 0 }?.plus(1)
             val number = TextView(this).apply {
-                text = (index + 1).toString()
+                text = (queuedNumber ?: (index + 1)).toString()
                 textSize = 10f
                 typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
-                setTextColor(0xFF7895AA.toInt())
+                setTextColor(if (queuedNumber != null) 0xFF83E9F2.toInt() else 0xFF7895AA.toInt())
                 gravity = Gravity.CENTER
                 includeFontPadding = false
                 minWidth = dp(18)
                 setPadding(0, 0, dp(5), 0)
-                contentDescription = "Номер треку " + (index + 1)
+                contentDescription = if (queuedNumber != null) "Номер у черзі " + queuedNumber else "Номер треку " + (index + 1)
             }
             val thumbnail = ImageView(this).apply {
                 layoutParams = LinearLayout.LayoutParams(dp(68), dp(68)).apply {
@@ -1495,6 +1499,7 @@ class MainActivity : AppCompatActivity() {
                         status.text = "Підключаю аудіо…"
                         addToHistory(track)
                         playbackQueue = tracks.toList()
+                        pendingQueueIds.clear()
                         val queue = playbackQueue.map { item ->
                             MediaItem.Builder()
                                 .setMediaId(item.id)
@@ -1554,9 +1559,8 @@ class MainActivity : AppCompatActivity() {
                         return@setOnClickListener
                     }
                     try {
-                        // Always append the selected track. Media3 may retain timeline
-                        // entries from the active source, so ID-based duplicate checks can
-                        // incorrectly reject a track that is not visible in the queue UI.
+                        // Put manual queue items directly after the current track and
+                        // after any items already added manually.
                         val mediaItem = MediaItem.Builder()
                             .setMediaId(track.id)
                             .setUri(track.preview)
@@ -1574,7 +1578,14 @@ class MainActivity : AppCompatActivity() {
                             p.prepare()
                             p.play()
                         } else {
-                            p.addMediaItem(mediaItem)
+                            val currentIndex = p.currentMediaItemIndex.coerceAtLeast(0)
+                            var insertIndex = (currentIndex + 1).coerceAtMost(p.mediaItemCount)
+                            while (insertIndex < p.mediaItemCount &&
+                                pendingQueueIds.contains(p.getMediaItemAt(insertIndex).mediaId)) {
+                                insertIndex++
+                            }
+                            p.addMediaItem(insertIndex, mediaItem)
+                            pendingQueueIds.add(track.id)
                         }
                             // Rebuild the UI queue from Media3's actual timeline so it
                             // cannot drift out of sync with the player.
@@ -1594,8 +1605,9 @@ class MainActivity : AppCompatActivity() {
                                 )
                             }
                             saveLastPlayback(p, trackOverride = if (p.currentMediaItem?.mediaId == track.id) track else null)
-                            status.text = "У черзі: " + playbackQueue.size + " треків"
-                            Toast.makeText(this@MainActivity, "Додано до черги: " + track.name, Toast.LENGTH_SHORT).show()
+                            status.text = "У черзі: " + pendingQueueIds.size + " треків"
+                            renderTracks(tracks)
+                            Toast.makeText(this@MainActivity, "Додано до черги №" + pendingQueueIds.size + ": " + track.name, Toast.LENGTH_SHORT).show()
                     } catch (e: Exception) {
                         status.text = "Не вдалося додати до черги: " + (e.localizedMessage ?: "помилка")
                     }
