@@ -33,6 +33,9 @@ import java.net.URLEncoder
 import java.net.URL
 import java.util.LinkedHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 private data class Track(val id: String, val name: String, val artist: String, val preview: String, val artwork: String, val album: String = "")
 
@@ -63,7 +66,7 @@ class MainActivity : AppCompatActivity() {
     private val genres = listOf("Hard Rock", "Heavy Metal", "Death Metal", "Black Metal", "Power Metal", "Nu Metal", "Metalcore", "Alternative Rock")
     private val genreLabels = mapOf("Hard Rock" to "Хард-рок", "Heavy Metal" to "Хеві-метал", "Death Metal" to "Дез-метал", "Black Metal" to "Блек-метал", "Power Metal" to "Павер-метал", "Nu Metal" to "Ню-метал", "Metalcore" to "Металкор", "Alternative Rock" to "Альтернативний рок")
     private val executor = Executors.newSingleThreadExecutor()
-    private val thumbnailExecutor = Executors.newFixedThreadPool(2)
+    private val thumbnailExecutor = ThreadPoolExecutor(2, 2, 0L, TimeUnit.MILLISECONDS, ArrayBlockingQueue<Runnable>(48), ThreadPoolExecutor.DiscardOldestPolicy())
     private lateinit var results: LinearLayout
     private lateinit var horizontalPages: HorizontalScrollView
     private lateinit var status: TextView
@@ -82,6 +85,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var endTimeLabel: TextView
     private lateinit var auroraVisualizer: AuroraVisualizerView
     private val progressHandler = Handler(Looper.getMainLooper())
+    private var progressTask: Runnable? = null
     private var userSeeking = false
     private var coverRequestId = 0L
     private val coverMemoryCache = object : LruCache<String, android.graphics.Bitmap>(8 * 1024 * 1024) {
@@ -478,7 +482,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(horizontalPages)
         applySkin()
         horizontalPages.post { horizontalPages.scrollTo(0, 0) }
-        val progressTask = object : Runnable {
+        progressTask = object : Runnable {
             override fun run() {
                 val p = controller
                 if (p != null && p.duration > 0) {
@@ -491,7 +495,7 @@ class MainActivity : AppCompatActivity() {
                 progressHandler.postDelayed(this, 500)
             }
         }
-        progressHandler.post(progressTask)
+        progressTask?.let { progressHandler.post(it) }
         val token = SessionToken(this, android.content.ComponentName(this, MusicService::class.java))
         controllerFuture = MediaController.Builder(this, token).buildAsync()
         controllerFuture?.addListener({
@@ -1894,12 +1898,14 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
+        progressTask?.let { progressHandler.removeCallbacks(it) }
         if (::auroraVisualizer.isInitialized) auroraVisualizer.stopAnimation()
         super.onPause()
     }
 
     override fun onResume() {
         super.onResume()
+        progressTask?.let { progressHandler.removeCallbacks(it); progressHandler.post(it) }
         if (::auroraVisualizer.isInitialized) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                 auroraVisualizer.attachToAudioSession(MusicService.currentAudioSessionId)
@@ -1910,6 +1916,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         controllerFuture?.let { MediaController.releaseFuture(it) }
+        progressTask?.let { progressHandler.removeCallbacks(it) }
         progressHandler.removeCallbacksAndMessages(null)
         if (::auroraVisualizer.isInitialized) auroraVisualizer.stopAnimation()
         executor.shutdownNow()
