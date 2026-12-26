@@ -346,12 +346,6 @@ class MainActivity : AppCompatActivity() {
             background = circleButtonBackground(0xFF1A3447.toInt()); setTextColor(0xFFD6F7FA.toInt()); minWidth = 0; minHeight = 0; setPadding(0, 0, 0, 0)
             setOnClickListener { controller?.let { if (it.hasNextMediaItem()) it.seekToNextMediaItem() } }
         }
-        playerControls.addView(shuffleButton, LinearLayout.LayoutParams(dp(36), dp(36)).apply { rightMargin = dp(5) })
-        playerControls.addView(previousButton, LinearLayout.LayoutParams(dp(50), dp(50)).apply { rightMargin = dp(7) })
-        playerControls.addView(playPauseButton, LinearLayout.LayoutParams(dp(68), dp(68)))
-        playerControls.addView(nextButton, LinearLayout.LayoutParams(dp(50), dp(50)).apply { leftMargin = dp(7) })
-        playerControls.addView(repeatButton, LinearLayout.LayoutParams(dp(36), dp(36)).apply { leftMargin = dp(5) })
-        playerPanel.addView(playerControls)
         shuffleButton = Button(this).apply {
             isAllCaps = false
             text = "🔀"
@@ -392,6 +386,12 @@ class MainActivity : AppCompatActivity() {
                 } ?: run { status.text = "Програвач ще підключається" }
             }
         }
+        playerControls.addView(shuffleButton, LinearLayout.LayoutParams(dp(36), dp(36)).apply { rightMargin = dp(5) })
+        playerControls.addView(previousButton, LinearLayout.LayoutParams(dp(50), dp(50)).apply { rightMargin = dp(7) })
+        playerControls.addView(playPauseButton, LinearLayout.LayoutParams(dp(68), dp(68)))
+        playerControls.addView(nextButton, LinearLayout.LayoutParams(dp(50), dp(50)).apply { leftMargin = dp(7) })
+        playerControls.addView(repeatButton, LinearLayout.LayoutParams(dp(36), dp(36)).apply { leftMargin = dp(5) })
+        playerPanel.addView(playerControls)
         // Let the player panel use the remaining viewport height.
         mainPage.addView(playerPanel, LinearLayout.LayoutParams(-1, 0, 1f))
         resultsPage = LinearLayout(this).apply {
