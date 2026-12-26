@@ -544,7 +544,7 @@ class MainActivity : AppCompatActivity() {
             setBackgroundColor(0x99000000.toInt())
             visibility = View.GONE
             alpha = 0f
-            setOnClickListener { closeNavigationDrawer() }
+            setOnClickListener { closeRadioDrawer(); closeNavigationDrawer() }
         }
         root.addView(scrim, FrameLayout.LayoutParams(-1, -1))
         navigationScrim = scrim
@@ -584,7 +584,17 @@ class MainActivity : AppCompatActivity() {
             drawer.addView(item, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(8) })
         }
         addDrawerItem("★  Обране (${favorites.size})") { openFavoritesFromDrawer() }
-        addDrawerItem("📻  Радіо") { openRadioDrawer() }
+        drawer.addView(Button(this).apply {
+            text = "📻  Радіо"
+            textSize = 13f
+            isAllCaps = false
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), 0, dp(8), 0)
+            minHeight = dp(48)
+            background = roundedBackground(0xFF142638.toInt(), 0xFF4A91A5.toInt())
+            setTextColor(0xFFF7F3F2.toInt())
+            setOnClickListener { openRadioDrawer() }
+        }, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(8) })
         addDrawerItem("♫  Еквалайзер") { showEqualizerDialog() }
         addDrawerItem("◷  Таймер сну") { showSleepTimerDialog() }
         addDrawerItem("♫  Моя музика") { showLocalLibrary() }
