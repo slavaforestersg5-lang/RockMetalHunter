@@ -116,6 +116,18 @@ class MusicService : MediaSessionService() {
     }
 
 
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Closing the app from Recents is an explicit exit: stop playback and
+        // terminate the media session so Android removes its notification.
+        try {
+            player.pause()
+            player.clearMediaItems()
+            player.stop()
+        } catch (_: Exception) { }
+        stopSelf()
+        super.onTaskRemoved(rootIntent)
+    }
+
     override fun onDestroy() {
         sleepRunnable?.let { sleepHandler.removeCallbacks(it) }
         sleepRunnable = null
