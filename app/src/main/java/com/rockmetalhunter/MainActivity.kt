@@ -1341,29 +1341,59 @@ class MainActivity : AppCompatActivity() {
     private fun loadTrackThumbnail(imageView: ImageView, artworkUrl: String, trackId: String) {
         imageView.tag = trackId
         val thumbnailUrl = artworkUrl.replace("600x600bb", "100x100bb")
-        coverMemoryCache.get(thumbnailUrl)?.let { cached -> imageView.setImageBitmap(cached); return }
+        coverMemoryCache.get(thumbnailUrl)?.let { cached ->
+            imageView.setImageBitmap(cached)
+            return
+        }
         thumbnailExecutor.execute {
             var connection: HttpURLConnection? = null
             try {
-                connection = (URL(thumbnailUrl).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 5000
-                    readTimeout = 5000
-                    instanceFollowRedirects = true
-                }
-                val bytes = connection.inputStream.use { input ->
-                    val output = java.io.ByteArrayOutputStream()
-                    val buffer = ByteArray(4096)
-                    var total = 0
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        total += count
-                        if (total > 4 * 1024 * 1024) throw java.io.IOException("Thumbnail too large")
-                        output.write(buffer, 0, count)
+                // Reuse the bounded on-disk artwork cache so reopening a result list
+                // does not download the same thumbnails again.
+                val cacheFile = artworkCacheFile(thumbnailUrl)
+                var bitmap: android.graphics.Bitmap? = if (cacheFile.isFile) {
+                    cacheFile.setLastModified(System.currentTimeMillis())
+                    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    BitmapFactory.decodeFile(cacheFile.absolutePath, bounds)
+                    var sample = 1
+                    while (bounds.outWidth / sample > 240 || bounds.outHeight / sample > 240) sample *= 2
+                    if (bounds.outWidth > 0 && bounds.outHeight > 0) {
+                        BitmapFactory.decodeFile(cacheFile.absolutePath, BitmapFactory.Options().apply {
+                            inSampleSize = sample
+                            inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+                        })
+                    } else null
+                } else null
+
+                if (bitmap == null) {
+                    connection = (URL(thumbnailUrl).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 5000
+                        readTimeout = 5000
+                        instanceFollowRedirects = true
+                        useCaches = true
                     }
-                    output.toByteArray()
+                    val bytes = connection.inputStream.use { input ->
+                        val output = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(4096)
+                        var total = 0
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > 4 * 1024 * 1024) throw java.io.IOException("Thumbnail too large")
+                            output.write(buffer, 0, count)
+                        }
+                        output.toByteArray()
+                    }
+                    bitmap = decodeArtwork(bytes, 240)
+                    if (bitmap != null) {
+                        try {
+                            cacheFile.writeBytes(bytes)
+                            trimArtworkCache()
+                        } catch (_: Exception) { }
+                    }
                 }
-                val bitmap = decodeArtwork(bytes, 240)
+
                 if (bitmap != null) {
                     coverMemoryCache.put(thumbnailUrl, bitmap)
                     runOnUiThread {
