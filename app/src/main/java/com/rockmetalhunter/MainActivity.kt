@@ -1596,7 +1596,6 @@ class MainActivity : AppCompatActivity() {
                             saveLastPlayback(p, trackOverride = if (p.currentMediaItem?.mediaId == track.id) track else null)
                             status.text = "У черзі: " + playbackQueue.size + " треків"
                             Toast.makeText(this@MainActivity, "Додано до черги: " + track.name, Toast.LENGTH_SHORT).show()
-                        }
                     } catch (e: Exception) {
                         status.text = "Не вдалося додати до черги: " + (e.localizedMessage ?: "помилка")
                     }
