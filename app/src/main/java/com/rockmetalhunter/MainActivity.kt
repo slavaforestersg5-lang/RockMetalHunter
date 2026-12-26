@@ -249,9 +249,16 @@ class MainActivity : AppCompatActivity() {
             setTextColor(0xFF8DECF0.toInt())
             gravity = Gravity.CENTER_VERTICAL
             isSingleLine = true
+            setHorizontallyScrolling(true)
             ellipsize = android.text.TextUtils.TruncateAt.MARQUEE
             marqueeRepeatLimit = -1
+            isFocusable = true
+            isFocusableInTouchMode = false
             isSelected = true
+            includeFontPadding = false
+            // Keep the moving text on a hardware layer to avoid frame drops
+            // while the visualizer and player animations are updating.
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
             setPadding(dp(8), dp(3), dp(8), dp(3))
         }
         playerPanel.addView(audioInfoTicker, LinearLayout.LayoutParams(-1, dp(30)))
@@ -1321,8 +1328,9 @@ class MainActivity : AppCompatActivity() {
         val info = listOf(format, bitrate).filter { it.isNotBlank() }.joinToString(" • ")
         val albumInfo = album.ifBlank { "альбом невідомий" }
         val yearInfo = year.ifBlank { "рік невідомий" }
-        audioInfoTicker.text = "${track.artist}  •  ${track.name}  •  Альбом: ${albumInfo}  •  ${yearInfo}  •  ${info.ifBlank { "якість невідома" }}"
-        audioInfoTicker.isSelected = true
+        val tickerText = "${track.artist}  •  ${track.name}  •  Альбом: ${albumInfo}  •  ${yearInfo}  •  ${info.ifBlank { "якість невідома" }}"
+        if (audioInfoTicker.text.toString() != tickerText) audioInfoTicker.text = tickerText
+        if (!audioInfoTicker.isSelected) audioInfoTicker.isSelected = true
         if (track.id.startsWith("local:") && (album.isBlank() || year.isBlank() || year == "0000")) {
             lookupAlbumAndYear(track, album, year, format, bitrate)
         }
@@ -1483,8 +1491,9 @@ class MainActivity : AppCompatActivity() {
                         val albumText = finalAlbum.ifBlank { "альбом невідомий" }
                         val yearText = finalYear.ifBlank { "рік невідомий" }
                         val info = listOf(format, bitrate).filter { it.isNotBlank() }.joinToString(" • ")
-                        audioInfoTicker.text = "${track.artist}  •  ${track.name}  •  Альбом: $albumText  •  $yearText  •  ${info.ifBlank { "якість невідома" }}"
-                        audioInfoTicker.isSelected = true
+                        val tickerText = "${track.artist}  •  ${track.name}  •  Альбом: $albumText  •  $yearText  •  ${info.ifBlank { "якість невідома" }}"
+                        if (audioInfoTicker.text.toString() != tickerText) audioInfoTicker.text = tickerText
+                        if (!audioInfoTicker.isSelected) audioInfoTicker.isSelected = true
                     }
                     if (track.id.startsWith("local:") && finalAlbum.isNotBlank()) {
                         localLibrary[track.id] = track.copy(album = finalAlbum)
