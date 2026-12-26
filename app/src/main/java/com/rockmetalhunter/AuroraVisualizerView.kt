@@ -32,6 +32,7 @@ class AuroraVisualizerView(context: Context) : View(context) {
     private var primaryColor = 0xFF54E6E0.toInt()
     private var secondaryColor = 0xFF648BFF.toInt()
     var onBeatLevel: ((Float) -> Unit)? = null
+    var onWaveformLevels: ((FloatArray) -> Unit)? = null
     private var bassEnvelope = 0f
     private var waveformEnvelope = 0f
 
@@ -82,6 +83,8 @@ class AuroraVisualizerView(context: Context) : View(context) {
                             val next = (kotlin.math.abs(sample) * 1.8f).coerceIn(0.025f, 1f)
                             levels[i] = levels[i] * 0.48f + next * 0.52f
                         }
+                        val snapshot = levels.copyOf()
+                        post { onWaveformLevels?.invoke(snapshot) }
                         postInvalidate()
                     }
                     override fun onFftDataCapture(v: Visualizer, data: ByteArray, samplingRate: Int) {
@@ -180,6 +183,77 @@ class AuroraVisualizerView(context: Context) : View(context) {
             paint.setShadowLayer((if (layer == 0) 9f else 5f) * density, 0f, 0f, primaryColor)
             canvas.drawPath(path, paint)
             paint.clearShadowLayer()
+        }
+        paint.shader = null
+        paint.alpha = 255
+    }
+}
+
+
+/** Classic Winamp-style spectrum bars fed by the same audio capture as Aurora. */
+class WinampBarsView(context: Context) : View(context) {
+    private val density = resources.displayMetrics.density
+    private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bars = FloatArray(48) { 0.04f }
+    private var primaryColor = 0xFF54E6E0.toInt()
+    private var secondaryColor = 0xFF648BFF.toInt()
+    private var playing = false
+
+    fun setThemeColors(primary: Int, secondary: Int) {
+        primaryColor = primary
+        secondaryColor = secondary
+        invalidate()
+    }
+
+    fun setPlaying(value: Boolean) {
+        playing = value
+        if (!value) for (i in bars.indices) bars[i] *= 0.35f
+        invalidate()
+    }
+
+    fun setAudioLevels(levels: FloatArray) {
+        if (levels.isEmpty()) return
+        for (i in bars.indices) {
+            val source = (i * levels.size / bars.size).coerceIn(0, levels.lastIndex)
+            val target = (levels[source] * 2.35f).coerceIn(0.035f, 1f)
+            bars[i] = maxOf(target, bars[i] * 0.72f)
+        }
+        invalidate()
+    }
+
+    init {
+        contentDescription = "Winamp-style vertical audio spectrum"
+        setLayerType(LAYER_TYPE_HARDWARE, null)
+    }
+
+    override fun onDraw(canvas: Canvas) {
+        super.onDraw(canvas)
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val gap = 2f * density
+        val barWidth = ((w - gap * (bars.size - 1)) / bars.size).coerceAtLeast(1f)
+        val baseline = h - 2f * density
+        paint.style = Paint.Style.FILL
+        paint.shader = null
+        paint.color = primaryColor
+        paint.alpha = 45
+        canvas.drawRect(0f, baseline, w, baseline + density, paint)
+        for (i in bars.indices) {
+            val value = if (playing) bars[i] else bars[i] * 0.35f
+            val barHeight = (h * 0.88f * value.coerceIn(0.025f, 1f)).coerceAtLeast(2f * density)
+            val left = i * (barWidth + gap)
+            val top = baseline - barHeight
+            paint.alpha = 230
+            paint.shader = LinearGradient(left, top, left, baseline,
+                intArrayOf(secondaryColor, primaryColor), null, Shader.TileMode.CLAMP)
+            canvas.drawRoundRect(left, top, left + barWidth, baseline, 1.2f * density, 1.2f * density, paint)
+            paint.shader = null
+            paint.alpha = 190
+            paint.color = 0xFFFFFFFF.toInt()
+            val capHeight = (2f * density).coerceAtMost(barHeight)
+            canvas.drawRect(left, top, left + barWidth, top + capHeight, paint)
+            paint.color = primaryColor
         }
         paint.shader = null
         paint.alpha = 255
