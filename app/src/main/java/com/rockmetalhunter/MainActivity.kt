@@ -1987,17 +1987,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    override fun onDestroy() {
-        // Release the MediaController binding before stopping the service.
-        // Otherwise MediaSessionService can remain bound and keep its notification alive.
+    override fun onStop() {
+        // A MediaSessionService cannot stop while this Activity's controller
+        // remains bound. Release it before Android delivers onTaskRemoved.
         if (isFinishing) {
             try { controller?.stop() } catch (_: Exception) { }
+            controllerFuture?.let {
+                try { MediaController.releaseFuture(it) } catch (_: Exception) { }
+            }
+            controllerFuture = null
+            controller = null
         }
-        controllerFuture?.let {
-            try { MediaController.releaseFuture(it) } catch (_: Exception) { }
-        }
-        controllerFuture = null
-        controller = null
+        super.onStop()
+    }
+
+    override fun onDestroy() {
         if (isFinishing) {
             stopService(android.content.Intent(this, MusicService::class.java))
         }
