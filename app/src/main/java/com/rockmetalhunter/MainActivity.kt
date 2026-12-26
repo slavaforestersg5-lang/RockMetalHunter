@@ -954,6 +954,22 @@ class MainActivity : AppCompatActivity() {
         return java.io.File(directory, "$digest.jpg")
     }
 
+    // Keep the persistent artwork cache bounded so repeated searches cannot
+    // consume unbounded internal storage. Recently used covers are retained first.
+    private fun trimArtworkCache(maxBytes: Long = 80L * 1024L * 1024L) {
+        try {
+            val directory = java.io.File(cacheDir, "album_artwork")
+            val files = directory.listFiles()?.filter { it.isFile } ?: return
+            var total = files.sumOf { it.length() }
+            if (total <= maxBytes) return
+            for (file in files.sortedBy { it.lastModified() }) {
+                if (total <= maxBytes) break
+                val size = file.length()
+                if (file.delete()) total -= size
+            }
+        } catch (_: Exception) { }
+    }
+
     private fun decodeArtwork(bytes: ByteArray, maxDimension: Int): android.graphics.Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
@@ -983,6 +999,7 @@ class MainActivity : AppCompatActivity() {
             try {
                 val cacheFile = artworkCacheFile(imageUrl)
                 var bitmap: android.graphics.Bitmap? = if (cacheFile.exists()) {
+                    cacheFile.setLastModified(System.currentTimeMillis())
                     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     BitmapFactory.decodeFile(cacheFile.absolutePath, bounds)
                     var sample = 1
@@ -1015,7 +1032,10 @@ class MainActivity : AppCompatActivity() {
                     }
                     bitmap = decodeArtwork(bytes, 1200)
                     if (bitmap != null) {
-                        try { cacheFile.writeBytes(bytes) } catch (_: Exception) {}
+                        try {
+                            cacheFile.writeBytes(bytes)
+                            trimArtworkCache()
+                        } catch (_: Exception) {}
                     }
                 }
                 if (bitmap != null) {
