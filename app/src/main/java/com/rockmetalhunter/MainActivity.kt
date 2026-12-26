@@ -1893,6 +1893,21 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onPause() {
+        if (::auroraVisualizer.isInitialized) auroraVisualizer.stopAnimation()
+        super.onPause()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (::auroraVisualizer.isInitialized) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                auroraVisualizer.attachToAudioSession(MusicService.currentAudioSessionId)
+            }
+            auroraVisualizer.setPlaying(controller?.isPlaying == true)
+        }
+    }
+
     override fun onDestroy() {
         controllerFuture?.let { MediaController.releaseFuture(it) }
         progressHandler.removeCallbacksAndMessages(null)
