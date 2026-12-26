@@ -239,6 +239,9 @@ class MainActivity : AppCompatActivity() {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
             setPadding(0, dp(8), 0, dp(8))
+            clipChildren = true
+            clipToPadding = true
+            clipToOutline = true
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFF1B3044.toInt(), 0xFF101C2D.toInt(), 0xFF090F1B.toInt())).apply {
                 cornerRadius = dp(30).toFloat()
                 setStroke(dp(1), 0xFF4A91A5.toInt())
@@ -277,9 +280,10 @@ class MainActivity : AppCompatActivity() {
         }
         playerPanel.addView(audioInfoTicker, LinearLayout.LayoutParams(-1, dp(30)))
         coverImage = ImageView(this).apply {
-            // Show the complete album artwork with its original proportions.
-            // Any unused side space stays black instead of cropping the image.
-            setBackgroundColor(Color.BLACK)
+            // Keep the complete artwork proportional; unused side areas are transparent
+            // so the player's themed background remains visible.
+            setBackgroundColor(Color.TRANSPARENT)
+            background = null
             clipToOutline = false
             scaleType = ImageView.ScaleType.FIT_CENTER
             adjustViewBounds = false
