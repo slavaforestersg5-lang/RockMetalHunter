@@ -655,7 +655,7 @@ class MainActivity : AppCompatActivity() {
             addView(radioList)
         }
         radioStations = listOf(
-            RadioStation("Radio ROKS", "Україна", "Rock", "https://online.radioroks.ua/RadioROKS_HD"),
+            RadioStation("Radio ROKS", "Україна", "Rock", "https://online.radioroks.ua/RadioROKS"),
             RadioStation("Український рок", "Україна", "Ukrainian Rock", "https://online.radioroks.ua/RadioROKS_Ukr_HD"),
             RadioStation("Новий рок", "Україна", "New Rock", "https://online.radioroks.ua/RadioROKS_NewRock_HD"),
             RadioStation("Classic Rock", "Україна", "Classic Rock", "https://online.radioroks.ua/RadioROKS_ClassicRock_HD"),
