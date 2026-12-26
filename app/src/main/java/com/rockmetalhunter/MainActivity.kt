@@ -1440,6 +1440,17 @@ class MainActivity : AppCompatActivity() {
                 setPadding(dp(10), dp(10), dp(10), dp(10))
                 background = roundedBackground(0xFF132234.toInt(), 0xFF27485D.toInt())
             }
+            val number = TextView(this).apply {
+                text = (index + 1).toString()
+                textSize = 10f
+                typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL)
+                setTextColor(0xFF7895AA.toInt())
+                gravity = Gravity.CENTER
+                includeFontPadding = false
+                minWidth = dp(18)
+                setPadding(0, 0, dp(5), 0)
+                contentDescription = "Номер треку " + (index + 1)
+            }
             val thumbnail = ImageView(this).apply {
                 layoutParams = LinearLayout.LayoutParams(dp(68), dp(68)).apply {
                     rightMargin = dp(12)
@@ -1543,7 +1554,10 @@ class MainActivity : AppCompatActivity() {
                         return@setOnClickListener
                     }
                     try {
-                        if (playbackQueue.any { it.id == track.id }) {
+                        val alreadyQueued = (0 until p.mediaItemCount).any {
+                            p.getMediaItemAt(it).mediaId == track.id
+                        }
+                        if (alreadyQueued) {
                             Toast.makeText(this@MainActivity, "Трек уже є в черзі", Toast.LENGTH_SHORT).show()
                         } else {
                             val mediaItem = MediaItem.Builder()
@@ -1558,9 +1572,32 @@ class MainActivity : AppCompatActivity() {
                                         .build()
                                 )
                                 .build()
-                            p.addMediaItem(mediaItem)
-                            playbackQueue = playbackQueue + track
-                            saveLastPlayback(p)
+                            if (p.mediaItemCount == 0) {
+                                p.setMediaItem(mediaItem)
+                                p.prepare()
+                                p.play()
+                            } else {
+                                p.addMediaItem(mediaItem)
+                            }
+                            // Rebuild the UI queue from Media3's actual timeline so it
+                            // cannot drift out of sync with the player.
+                            val knownTracks = (playbackQueue + currentTracks + tracks + localLibrary.values +
+                                favorites.values + history.values).associateBy { it.id }
+                            playbackQueue = (0 until p.mediaItemCount).map { itemIndex ->
+                                val queuedItem = p.getMediaItemAt(itemIndex)
+                                val queuedId = queuedItem.mediaId
+                                knownTracks[queuedId] ?: Track(
+                                    queuedId,
+                                    queuedItem.mediaMetadata.title?.toString().orEmpty(),
+                                    queuedItem.mediaMetadata.artist?.toString().orEmpty(),
+                                    queuedItem.localConfiguration?.uri?.toString().orEmpty(),
+                                    queuedItem.mediaMetadata.artworkUri?.toString().orEmpty(),
+                                    queuedItem.mediaMetadata.albumTitle?.toString().orEmpty(),
+                                    track.source
+                                )
+                            }
+                            saveLastPlayback(p, trackOverride = if (p.currentMediaItem?.mediaId == track.id) track else null)
+                            status.text = "У черзі: " + playbackQueue.size + " треків"
                             Toast.makeText(this@MainActivity, "Додано до черги: " + track.name, Toast.LENGTH_SHORT).show()
                         }
                     } catch (e: Exception) {
@@ -1571,6 +1608,7 @@ class MainActivity : AppCompatActivity() {
             details.addView(label)
             details.addView(artist)
             details.addView(buttons)
+            row.addView(number, LinearLayout.LayoutParams(-2, -2))
             row.addView(thumbnail)
             row.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
             row.addView(queueButton, LinearLayout.LayoutParams(dp(42), dp(48)).apply { leftMargin = dp(6) })
