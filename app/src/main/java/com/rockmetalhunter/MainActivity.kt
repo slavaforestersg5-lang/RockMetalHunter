@@ -178,7 +178,25 @@ class MainActivity : AppCompatActivity() {
                 search(query)
             }
         }
-        searchRow.addView(searchButton, LinearLayout.LayoutParams(dp(46), dp(42)).apply { leftMargin = dp(6) })
+        searchRow.addView(searchButton, LinearLayout.LayoutParams(dp(42), dp(42)).apply { leftMargin = dp(5) })
+        val shazamButton = Button(this).apply {
+            text = "S"
+            textSize = 23f
+            typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD)
+            isAllCaps = false
+            minWidth = 0
+            minHeight = 0
+            setPadding(0, 0, 0, 0)
+            setTextColor(0xFF07121D.toInt())
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xFF20D5E8.toInt())
+                setStroke(dp(1), 0xFF9CF7FF.toInt())
+            }
+            contentDescription = "Розпізнати музику через Shazam"
+            setOnClickListener { launchShazam() }
+        }
+        searchRow.addView(shazamButton, LinearLayout.LayoutParams(dp(42), dp(42)).apply { leftMargin = dp(5) })
         mainPage.addView(searchRow)
         favoritesButton = Button(this).apply {
             text = "★ ОБРАНЕ (" + favorites.size + ")"
@@ -1768,11 +1786,40 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updatePlayerPulse(level: Float) {
-        val pulse = level.coerceIn(0f, 1f)
+        // Keep the frame perfectly even; only its color reacts to the beat.
+        val pulse = (level.coerceIn(0f, 1f) * 2.7f).coerceIn(0f, 1f)
+        val vividPulse = pulse * pulse * (3f - 2f * pulse)
         val skin = skins[selectedSkin]
-        val color = android.animation.ArgbEvaluator().evaluate(pulse, skin.border, skin.accent) as Int
-        playerPanelBackground?.setStroke(dp(2 + (pulse * 5f).toInt()), color)
+        val color = android.animation.ArgbEvaluator().evaluate(vividPulse, skin.border, skin.accent) as Int
+        playerPanelBackground?.setStroke(dp(3), color)
         playerPanel.invalidate()
+    }
+
+    private fun launchShazam() {
+        val launchIntent = packageManager.getLaunchIntentForPackage("com.shazam.android")
+        if (launchIntent != null) {
+            try {
+                startActivity(launchIntent)
+            } catch (_: Exception) {
+                openShazamInstallPage()
+            }
+        } else {
+            AlertDialog.Builder(this)
+                .setTitle("Shazam не встановлено")
+                .setMessage("Встанови Shazam, щоб розпізнавати музику через мікрофон телефона.")
+                .setPositiveButton("ВСТАНОВИТИ") { _, _ -> openShazamInstallPage() }
+                .setNegativeButton("СКАСУВАТИ", null)
+                .show()
+        }
+    }
+
+    private fun openShazamInstallPage() {
+        try {
+            startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                Uri.parse("https://play.google.com/store/apps/details?id=com.shazam.android")))
+        } catch (_: Exception) {
+            Toast.makeText(this, "Не вдалося відкрити сторінку Shazam", Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun applySkin() {
