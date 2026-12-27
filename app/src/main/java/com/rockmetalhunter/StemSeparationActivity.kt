@@ -26,7 +26,7 @@ class StemSeparationActivity : AppCompatActivity() {
         private const val MODEL_URL = "https://huggingface.co/adefossez/HTDemucs-6s/resolve/3c5ee475be622df764938de97e4281a7b07ffa58/5c90dfd2.safetensors"
         private const val MODEL_SHA = "d2a1745f0744721f6b8ca5bf469b67c651ea5ed1b52998cab033b2158609d411"
         private val STEMS = listOf("drums", "bass", "other", "vocals", "guitar", "piano")
-        private val LABELS = listOf("Ударные", "Бас-гитара", "Другие инструменты", "Голос", "Гитара", "Клавишные")
+        private val LABELS = listOf("Ударні", "Бас-гітара", "Інші інструменти", "Вокал", "Гітара", "Клавішні")
     }
     private val worker = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
@@ -35,7 +35,7 @@ class StemSeparationActivity : AppCompatActivity() {
     private val levels = IntArray(6) { 100 }
     private var sourceUri: Uri? = null
     private var nativeEngineTouched = false
-    private var sourceName = "Аудиофайл"
+    private var sourceName = "Аудіофайл"
     private var lastOutputDir: File? = null
     private var pendingExportFile: File? = null
     private var pendingExportFormat = "wav"
@@ -57,7 +57,7 @@ class StemSeparationActivity : AppCompatActivity() {
                 if (positionBar?.isPressed != true)
                     positionBar?.progress = (m.currentPosition * 1000L / m.duration).toInt().coerceIn(0, 1000)
                 if (!m.isPlaying && m.currentPosition >= m.duration)
-                    playButton?.text = "▶  СЛУШАТЬ"
+                    playButton?.text = "▶  СЛУХАТИ"
             }
             handler.postDelayed(this, 300)
         }
@@ -67,7 +67,7 @@ class StemSeparationActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         buildUi()
         if (Build.VERSION.SDK_INT < 29 || Build.SUPPORTED_ABIS.none { it == "arm64-v8a" }) {
-            status?.text = "Нужны Android 10+ и 64-битный ARM-процессор."
+            status?.text = "Потрібен Android 10 або новіший і 64-бітний процесор ARM."
             startButton?.isEnabled = false
         }
     }
@@ -80,50 +80,50 @@ class StemSeparationActivity : AppCompatActivity() {
         }
         val header = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
         header.addView(TextView(this).apply {
-            text = "STEM SEPARATOR"; textSize = 20f
+            text = "РОЗДІЛЕННЯ ДОРІЖОК"; textSize = 20f
             typeface = android.graphics.Typeface.DEFAULT_BOLD; setTextColor(0xFF83E9F2.toInt())
         }, LinearLayout.LayoutParams(0, -2, 1f))
         header.addView(makeButton("←") { finish() }, LinearLayout.LayoutParams(dp(44), dp(42)))
         root.addView(header)
         root.addView(TextView(this).apply {
-            text = "Разделение музыки нейросетью прямо на телефоне"; textSize = 12f
+            text = "Відокремлення музичних доріжок нейромережею безпосередньо на телефоні"; textSize = 12f
             setTextColor(0xFF9CB9CA.toInt()); setPadding(0, dp(4), 0, dp(10))
         })
-        root.addView(makeButton("＋  ВЫБРАТЬ ПЕСНЮ") { chooseAudio() }, LinearLayout.LayoutParams(-1, dp(46)))
-        fileLabel = TextView(this).apply { text = "Файл не выбран"; textSize = 12f; setTextColor(0xFFEAF7FF.toInt()); setPadding(0, dp(8), 0, dp(8)) }
+        root.addView(makeButton("＋  ОБРАТИ ПІСНЮ") { chooseAudio() }, LinearLayout.LayoutParams(-1, dp(46)))
+        fileLabel = TextView(this).apply { text = "Файл не вибрано"; textSize = 12f; setTextColor(0xFFEAF7FF.toInt()); setPadding(0, dp(8), 0, dp(8)) }
         root.addView(fileLabel)
-        startButton = makeButton("РАЗДЕЛИТЬ ТРЕК") { startSeparation() }
+        startButton = makeButton("РОЗДІЛИТИ ПІСНЮ") { startSeparation() }
         root.addView(startButton, LinearLayout.LayoutParams(-1, dp(46)))
         val fileActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         fileActions.addView(makeButton("📁  ПАПКА") { showOutputFolder() },
             LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4); topMargin = dp(6) })
-        fileActions.addView(makeButton("СОХРАНИТЬ КАК") { chooseStemToExport() },
+        fileActions.addView(makeButton("ЗБЕРЕГТИ ЯК") { chooseStemToExport() },
             LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4); topMargin = dp(6) })
         root.addView(fileActions)
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 1000; progressTintList = android.content.res.ColorStateList.valueOf(0xFF20D5E8.toInt())
         }
         root.addView(progress, LinearLayout.LayoutParams(-1, dp(7)).apply { topMargin = dp(10) })
-        progressLabel = TextView(this).apply { text = "Ожидание"; textSize = 11f; setTextColor(0xFF9CB9CA.toInt()) }
+        progressLabel = TextView(this).apply { text = "Очікування"; textSize = 11f; setTextColor(0xFF9CB9CA.toInt()) }
         root.addView(progressLabel)
         status = TextView(this).apply {
-            text = "Модель около 55 МБ загружается один раз. После этого обработка работает офлайн."
+            text = "Модель розміром близько 55 МБ завантажується один раз. Після цього обробка працює офлайн."
             textSize = 11f; setTextColor(0xFF83E9F2.toInt()); setPadding(0, dp(5), 0, dp(8))
         }
         root.addView(status)
 
         val scroll = ScrollView(this)
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        content.addView(section("БЫСТРЫЕ РЕЖИМЫ"))
+        content.addView(section("ШВИДКІ РЕЖИМИ"))
         val modes1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        modes1.addView(makeButton("Только голос") { setMode(3) }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
-        modes1.addView(makeButton("Только ударные") { setMode(0) }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4) })
+        modes1.addView(makeButton("Лише вокал") { setMode(3) }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
+        modes1.addView(makeButton("Лише ударні") { setMode(0) }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4) })
         content.addView(modes1)
         val modes2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        modes2.addView(makeButton("Только бас") { setMode(1) }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
-        modes2.addView(makeButton("Без вокала") { setInstrumental() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4) })
+        modes2.addView(makeButton("Лише бас-гітара") { setMode(1) }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
+        modes2.addView(makeButton("Без вокалу") { setInstrumental() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4) })
         content.addView(modes2)
-        content.addView(section("ГРОМКОСТЬ ДОРОЖЕК"))
+        content.addView(section("ГУЧНІСТЬ ДОРІЖОК"))
         LABELS.forEachIndexed { index, labelText ->
             val label = TextView(this).apply { text = labelText + ": 100%"; textSize = 12f; setTextColor(0xFFEAF7FF.toInt()) }
             val bar = SeekBar(this).apply {
@@ -141,8 +141,8 @@ class StemSeparationActivity : AppCompatActivity() {
             bars.add(bar)
             content.addView(label); content.addView(bar)
         }
-        content.addView(section("ВОСПРОИЗВЕДЕНИЕ МИКША"))
-        playButton = makeButton("▶  СЛУШАТЬ") { togglePlayback() }.apply { isEnabled = false }
+        content.addView(section("ПРОСЛУХОВУВАННЯ МІКШУ"))
+        playButton = makeButton("▶  СЛУХАТИ") { togglePlayback() }.apply { isEnabled = false }
         content.addView(playButton, LinearLayout.LayoutParams(-1, dp(44)))
         positionBar = SeekBar(this).apply {
             max = 1000
@@ -157,7 +157,7 @@ class StemSeparationActivity : AppCompatActivity() {
         }
         content.addView(positionBar)
         content.addView(TextView(this).apply {
-            text = "«Без вокала» выключает голос и оставляет все инструментальные дорожки."
+            text = "Режим «Без вокалу» вимикає голос і залишає всі інструментальні доріжки."
             textSize = 10f; setTextColor(0xFF9CB9CA.toInt()); setPadding(0, dp(6), 0, dp(12))
         })
         scroll.addView(content)
@@ -192,7 +192,7 @@ class StemSeparationActivity : AppCompatActivity() {
                 contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                 copySessionToTree(tree)
             } catch (e: Exception) {
-                Toast.makeText(this, "Не удалось открыть выбранную папку: ${e.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Не вдалося відкрити вибрану папку: ${e.message}", Toast.LENGTH_LONG).show()
             }
             return
         }
@@ -206,28 +206,28 @@ class StemSeparationActivity : AppCompatActivity() {
             try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
             sourceName = try {
                 contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
-                    if (it.moveToFirst()) it.getString(0) else "Выбранная песня"
-                } ?: "Выбранная песня"
-            } catch (_: Exception) { "Выбранная песня" }
+                    if (it.moveToFirst()) it.getString(0) else "Обрана пісня"
+                } ?: "Обрана пісня"
+            } catch (_: Exception) { "Обрана пісня" }
             fileLabel?.text = sourceName
         }
     }
 
     private fun startSeparation() {
-        val uri = sourceUri ?: run { Toast.makeText(this, "Сначала выбери песню", Toast.LENGTH_SHORT).show(); return }
+        val uri = sourceUri ?: run { Toast.makeText(this, "Спочатку оберіть пісню", Toast.LENGTH_SHORT).show(); return }
         if (Build.VERSION.SDK_INT < 29 || Build.SUPPORTED_ABIS.none { it == "arm64-v8a" }) return
         startButton?.isEnabled = false
         progressStartedAt = android.os.SystemClock.elapsedRealtime()
         lastProgressFraction = 0f
-        setProgress(0.01f, "Подготовка…")
+        setProgress(0.01f, "Підготовка…")
         worker.execute {
             try {
                 val model = File(File(filesDir, "models"), "5c90dfd2.safetensors")
                 model.parentFile?.mkdirs()
                 if (!model.exists() || !verifyModel(model)) downloadModel(model) {
-                    setProgress(0.02f + it * 0.18f, "Загрузка модели: " + (it * 100).toInt() + "%")
+                    setProgress(0.02f + it * 0.18f, "Завантаження моделі: " + (it * 100).toInt() + "%")
                 }
-                setProgress(0.22f, "Загрузка нейросети…")
+                setProgress(0.22f, "Завантаження нейромережі…")
                 nativeEngineTouched = true
                 NativeEngine.loadModel(model.absolutePath)
                 val engineInfo = NativeEngine.computeInfo(true)
@@ -237,29 +237,29 @@ class StemSeparationActivity : AppCompatActivity() {
                 lastOutputDir = output
                 val raw = File(cacheDir, "stem_input.f32")
                 val prepared = File(cacheDir, "stem_prepared.f32")
-                val format = decodeAudio(uri, raw) { setProgress(0.25f + it * 0.20f, "Декодирование: " + (it * 100).toInt() + "%") }
+                val format = decodeAudio(uri, raw) { setProgress(0.25f + it * 0.20f, "Декодування: " + (it * 100).toInt() + "%") }
                 NativeEngine.prepareInput(raw.absolutePath, format.first, format.second, prepared.absolutePath,
-                    NativeEngine.ProgressListener { f, stage -> setProgress(0.46f + f * 0.16f, "Подготовка: " + stage); true })
+                    NativeEngine.ProgressListener { f, stage -> setProgress(0.46f + f * 0.16f, "Підготовка: " + stage); true })
                 raw.delete()
                 NativeEngine.separate(prepared.absolutePath, output.absolutePath, STEMS.toSet(), 1, 0, true,
-                    NativeEngine.ProgressListener { f, stage -> setProgress(0.63f + f * 0.36f, "Разделение: " + stage); true })
+                    NativeEngine.ProgressListener { f, stage -> setProgress(0.63f + f * 0.36f, "Розділення: " + stage); true })
                 prepared.delete()
-                if (STEMS.any { !File(output, it + ".wav").exists() }) throw IOException("Не все дорожки созданы.")
+                if (STEMS.any { !File(output, it + ".wav").exists() }) throw IOException("Створено не всі доріжки.")
                 handler.post {
                     try {
                         createPlayers(output)
                         setProgress(1f, "Готово • " + engineInfo)
-                        status?.text = "Шесть дорожек готовы. Общий PCM-микшер синхронизирует их воспроизведение."
+                        status?.text = "Усі шість доріжок готові. Спільний PCM-мікшер синхронізує їхнє відтворення."
                     } catch (e: Exception) {
-                        status?.text = "Дорожки сохранены, но микшер не запустился: " + (e.message ?: "ошибка")
+                        status?.text = "Доріжки збережено, але мікшер не запустився: " + (e.message ?: "помилка")
                     }
                     startButton?.isEnabled = true
                 }
             } catch (e: Throwable) {
                 handler.post {
-                    status?.text = "Ошибка: " + (e.message ?: "не удалось обработать файл")
+                    status?.text = "Помилка: " + (e.message ?: "не вдалося обробити файл")
                     startButton?.isEnabled = true
-                    Toast.makeText(this, "Не удалось разделить трек", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Не вдалося розділити пісню", Toast.LENGTH_LONG).show()
                 }
             }
         }
@@ -278,7 +278,7 @@ class StemSeparationActivity : AppCompatActivity() {
                 (android.os.SystemClock.elapsedRealtime() - progressStartedAt).coerceAtLeast(0L) else 0L
 
             progressLabel?.text = if (fraction >= 0.999f) {
-                "Выполнено 100% • общее время: ${formatDuration(elapsed)}"
+                "Виконано 100% • загальний час: ${formatDuration(elapsed)}"
             } else {
                 // ETA is based on total weighted progress, not the duration of
                 // the current phase. It is intentionally hidden until the estimate
@@ -287,10 +287,10 @@ class StemSeparationActivity : AppCompatActivity() {
                     (elapsed.toDouble() * (1.0 - fraction) / fraction).toLong().coerceAtLeast(0L)
                 else -1L
                 val eta = if (remaining >= 0L)
-                    " • осталось примерно ${formatDuration(remaining)}"
+                    " • залишилося приблизно ${formatDuration(remaining)}"
                 else
-                    " • рассчитываем время…"
-                "$label • выполнено $percent%$eta"
+                    " • обчислюємо час…"
+                "$label • виконано $percent%$eta"
             }
         }
     }
@@ -309,31 +309,31 @@ class StemSeparationActivity : AppCompatActivity() {
     private fun chooseStemToExport() {
         val files = lastOutputDir?.listFiles()?.filter { it.isFile && it.extension.equals("wav", true) } ?: emptyList()
         if (files.isEmpty()) {
-            Toast.makeText(this, "Сначала раздели песню — готовые дорожки появятся здесь.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Спочатку розділіть пісню — готові доріжки з’являться тут.", Toast.LENGTH_LONG).show()
             return
         }
-        AlertDialog.Builder(this).setTitle("Выбери дорожку")
+        AlertDialog.Builder(this).setTitle("Оберіть доріжку")
             .setItems(files.map { it.nameWithoutExtension }.toTypedArray()) { _, which ->
                 chooseExportFormat(files[which])
-            }.setNegativeButton("Отмена", null).show()
+            }.setNegativeButton("Скасувати", null).show()
     }
 
     private fun chooseExportFormat(file: File) {
-        AlertDialog.Builder(this).setTitle("Формат сохранения")
-            .setItems(arrayOf("WAV — без потери качества", "M4A (AAC) — с выбором битрейта")) { _, which ->
+        AlertDialog.Builder(this).setTitle("Формат збереження")
+            .setItems(arrayOf("WAV — без втрати якості", "M4A (AAC) — із вибором бітрейту")) { _, which ->
                 if (which == 0) {
                     pendingExportFormat = "wav"
                     startStemExport(file, "audio/wav", ".wav")
                 } else {
                     val rates = intArrayOf(128_000, 192_000, 256_000, 320_000)
-                    AlertDialog.Builder(this).setTitle("Битрейт AAC")
+                    AlertDialog.Builder(this).setTitle("Бітрейт AAC")
                         .setItems(arrayOf("128 кбит/с", "192 кбит/с", "256 кбит/с", "320 кбит/с")) { _, rateIndex ->
                             pendingAacBitrate = rates[rateIndex]
                             pendingExportFormat = "aac"
                             startStemExport(file, "audio/mp4", ".m4a")
                         }.setNegativeButton("Назад", null).show()
                 }
-            }.setNegativeButton("Отмена", null).show()
+            }.setNegativeButton("Скасувати", null).show()
     }
 
     private fun showOutputFolder() {
@@ -341,44 +341,44 @@ class StemSeparationActivity : AppCompatActivity() {
             ?.filter { it.isDirectory && (it.listFiles()?.any { f -> f.extension.equals("wav", true) } == true) }
             ?.sortedByDescending { it.lastModified() } ?: emptyList()
         if (sessions.isEmpty()) {
-            Toast.makeText(this, "Папка пока пуста. Сначала раздели песню.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "Папка поки порожня. Спочатку розділіть пісню.", Toast.LENGTH_LONG).show()
             return
         }
         val latest = lastOutputDir?.takeIf { it.exists() } ?: sessions.first()
         AlertDialog.Builder(this)
-            .setTitle("Экспорт папки с дорожками")
-            .setMessage("Выбери папку телефона. Все WAV-дорожки будут скопированы туда без сжатия.")
-            .setPositiveButton("Выбрать папку") { _, _ ->
+            .setTitle("Експорт папки з доріжками")
+            .setMessage("Оберіть папку на телефоні. Усі WAV-доріжки буде скопійовано туди без стиснення.")
+            .setPositiveButton("Обрати папку") { _, _ ->
                 pendingFolderExportDir = latest
                 startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_OUTPUT_TREE)
             }
-            .setNeutralButton("Показать дорожки") { _, _ ->
+            .setNeutralButton("Показати доріжки") { _, _ ->
                 val stems = latest.listFiles()?.filter { it.isFile && it.extension.equals("wav", true) }?.sortedBy { it.name } ?: emptyList()
                 AlertDialog.Builder(this).setTitle(latest.name)
                     .setItems(stems.map { it.name }.toTypedArray()) { _, index -> chooseExportFormat(stems[index]) }
-                    .setNegativeButton("Закрыть", null).show()
+                    .setNegativeButton("Закрити", null).show()
             }
-            .setNegativeButton("Отмена", null).show()
+            .setNegativeButton("Скасувати", null).show()
     }
 
     private fun copySessionToTree(treeUri: Uri) {
         val session = (pendingFolderExportDir ?: lastOutputDir)?.takeIf { it.exists() }
-            ?: throw IOException("Нет готовой папки с результатами.")
+            ?: throw IOException("Немає готової папки з результатами.")
         val files = session.listFiles()?.filter { it.isFile && it.extension.equals("wav", true) } ?: emptyList()
-        if (files.isEmpty()) throw IOException("В папке нет WAV-дорожек.")
+        if (files.isEmpty()) throw IOException("У папці немає WAV-доріжок.")
         val parent = androidx.documentfile.provider.DocumentFile.fromTreeUri(this, treeUri)
-            ?: throw IOException("Не удалось получить доступ к папке.")
+            ?: throw IOException("Не вдалося отримати доступ до папки.")
         var copied = 0
         files.forEach { source ->
             val target = parent.findFile(source.name) ?: parent.createFile("audio/wav", source.name)
-                ?: throw IOException("Не удалось создать ${source.name}")
+                ?: throw IOException("Не вдалося створити ${source.name}")
             contentResolver.openOutputStream(target.uri, "w")?.use { output ->
                 source.inputStream().buffered().use { input -> input.copyTo(output) }
-            } ?: throw IOException("Не удалось записать ${source.name}")
+            } ?: throw IOException("Не вдалося записати ${source.name}")
             copied++
         }
-        Toast.makeText(this, "Скопировано дорожек: $copied", Toast.LENGTH_LONG).show()
-        status?.text = "Результаты скопированы в выбранную папку телефона."
+        Toast.makeText(this, "Скопійовано доріжок: $copied", Toast.LENGTH_LONG).show()
+        status?.text = "Результати скопійовано до вибраної папки телефону."
         pendingFolderExportDir = null
     }
 
@@ -403,14 +403,14 @@ class StemSeparationActivity : AppCompatActivity() {
                     encodeWavToAac(source, temp, bitrate)
                     contentResolver.openOutputStream(destination, "w")?.use { output ->
                         temp.inputStream().buffered().use { input -> input.copyTo(output) }
-                    } ?: throw IOException("Не удалось открыть место сохранения.")
+                    } ?: throw IOException("Не вдалося відкрити місце збереження.")
                 } else {
                     contentResolver.openOutputStream(destination, "w")?.use { output ->
                         source.inputStream().buffered().use { input -> input.copyTo(output) }
-                    } ?: throw IOException("Не удалось открыть место сохранения.")
+                    } ?: throw IOException("Не вдалося відкрити місце збереження.")
                 }
                 handler.post {
-                    Toast.makeText(this, if (format == "aac") "Сохранено в M4A (AAC)." else "WAV сохранён без повторного сжатия.", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, if (format == "aac") "Збережено у форматі M4A (AAC)." else "WAV збережено без повторного стиснення.", Toast.LENGTH_LONG).show()
                 }
             } catch (e: Exception) {
                 handler.post { Toast.makeText(this, "Ошибка сохранения: ${e.message ?: "неизвестная ошибка"}", Toast.LENGTH_LONG).show() }
@@ -434,7 +434,7 @@ class StemSeparationActivity : AppCompatActivity() {
                 String(header, 8, 4, Charsets.US_ASCII) != "WAVE" ||
                 h.getShort(20).toInt() != 1 || h.getShort(22).toInt() != 2 ||
                 h.getInt(24) != 44100 || h.getShort(34).toInt() != 16) {
-                throw IOException("Ожидался WAV PCM 16-bit stereo 44,1 кГц.")
+                throw IOException("Очікувався WAV PCM 16-bit stereo 44,1 кГц.")
             }
             val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, 44100, 2).apply {
                 setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
@@ -456,7 +456,7 @@ class StemSeparationActivity : AppCompatActivity() {
                 if (!inputDone) {
                     val ix = encoder.dequeueInputBuffer(10_000)
                     if (ix >= 0) {
-                        val buffer = encoder.getInputBuffer(ix) ?: throw IOException("Нет входного буфера AAC.")
+                        val buffer = encoder.getInputBuffer(ix) ?: throw IOException("Немає вхідного буфера AAC.")
                         buffer.clear()
                         val count = input.read(pcm, 0, minOf(buffer.remaining(), pcm.size))
                         if (count <= 0) {
@@ -474,15 +474,15 @@ class StemSeparationActivity : AppCompatActivity() {
                 val ox = encoder.dequeueOutputBuffer(info, 10_000)
                 when {
                     ox == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        if (muxerStarted) throw IOException("Неожиданно изменился формат AAC.")
+                        if (muxerStarted) throw IOException("Неочікувано змінився формат AAC.")
                         track = muxer.addTrack(encoder.outputFormat)
                         muxer.start()
                         muxerStarted = true
                     }
                     ox >= 0 -> {
-                        val encoded = encoder.getOutputBuffer(ox) ?: throw IOException("Пустой AAC буфер.")
+                        val encoded = encoder.getOutputBuffer(ox) ?: throw IOException("Порожній AAC-буфер.")
                         if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
-                            if (!muxerStarted) throw IOException("AAC muxer не готов.")
+                            if (!muxerStarted) throw IOException("AAC-muxer не готов.")
                             encoded.position(info.offset)
                             encoded.limit(info.offset + info.size)
                             muxer.writeSampleData(track, encoded, info)
@@ -492,7 +492,7 @@ class StemSeparationActivity : AppCompatActivity() {
                     }
                 }
             }
-            if (!muxerStarted || output.length() == 0L) throw IOException("Не удалось сформировать AAC-файл.")
+            if (!muxerStarted || output.length() == 0L) throw IOException("Не вдалося створити AAC-файл.")
         } finally {
             try { encoder?.stop() } catch (_: Exception) { }
             try { encoder?.release() } catch (_: Exception) { }
@@ -533,7 +533,7 @@ class StemSeparationActivity : AppCompatActivity() {
             }
             if (md.digest().joinToString("") { "%02x".format(it) } != MODEL_SHA) throw IOException("Проверка модели не пройдена.")
             if (file.exists()) file.delete()
-            if (!temp.renameTo(file)) throw IOException("Не удалось сохранить модель.")
+            if (!temp.renameTo(file)) throw IOException("Не вдалося зберегти модель.")
         } finally { conn.disconnect() }
     }
 
@@ -552,7 +552,7 @@ class StemSeparationActivity : AppCompatActivity() {
                 val f = extractor.getTrackFormat(i)
                 if ((f.getString(MediaFormat.KEY_MIME) ?: "").startsWith("audio/")) { track = i; fmt = f; break }
             }
-            if (track < 0 || fmt == null) throw IOException("Аудиодорожка не найдена.")
+            if (track < 0 || fmt == null) throw IOException("Аудіодоріжку не знайдено.")
             extractor.selectTrack(track)
             val duration = if (fmt.containsKey(MediaFormat.KEY_DURATION)) fmt.getLong(MediaFormat.KEY_DURATION) else 0L
             val activeDecoder = MediaCodec.createDecoderByType(fmt.getString(MediaFormat.KEY_MIME)!!)
@@ -567,7 +567,7 @@ class StemSeparationActivity : AppCompatActivity() {
                 if (!inputDone) {
                     val ix = activeDecoder.dequeueInputBuffer(10000)
                     if (ix >= 0) {
-                        val ib = activeDecoder.getInputBuffer(ix) ?: throw IOException("Нет входного буфера.")
+                        val ib = activeDecoder.getInputBuffer(ix) ?: throw IOException("Немає вхідного буфера.")
                         ib.clear()
                         val size = extractor.readSampleData(ib, 0)
                         if (size < 0) { activeDecoder.queueInputBuffer(ix, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM); inputDone = true }
@@ -585,14 +585,14 @@ class StemSeparationActivity : AppCompatActivity() {
                     encoding = if (f.containsKey(MediaFormat.KEY_PCM_ENCODING)) f.getInteger(MediaFormat.KEY_PCM_ENCODING) else AudioFormat.ENCODING_PCM_16BIT
                 } else if (ox >= 0) {
                     if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
-                        val data = activeDecoder.getOutputBuffer(ox) ?: throw IOException("Пустой PCM буфер.")
+                        val data = activeDecoder.getOutputBuffer(ox) ?: throw IOException("Порожній PCM-буфер.")
                         val pcm = data.duplicate().order(ByteOrder.LITTLE_ENDIAN)
                         pcm.position(info.offset); pcm.limit(info.offset + info.size)
                         when (encoding) {
                             AudioFormat.ENCODING_PCM_FLOAT -> while (pcm.remaining() >= 4) put(pcm.float)
                             AudioFormat.ENCODING_PCM_16BIT -> while (pcm.remaining() >= 2) put(pcm.short / 32768f)
                             AudioFormat.ENCODING_PCM_8BIT -> while (pcm.hasRemaining()) put(((pcm.get().toInt() and 255) - 128) / 128f)
-                            else -> throw IOException("PCM формат не поддерживается: " + encoding)
+                            else -> throw IOException("Формат PCM не підтримується: " + encoding)
                         }
                     }
                     activeDecoder.releaseOutputBuffer(ox, false)
@@ -641,7 +641,7 @@ class StemSeparationActivity : AppCompatActivity() {
             playButton?.text = "Ⅱ  ПАУЗА"
         }
     }
-    private fun pausePlayers() { mixer?.pause(); playButton?.text = "▶  СЛУШАТЬ" }
+    private fun pausePlayers() { mixer?.pause(); playButton?.text = "▶  СЛУХАТИ" }
     private fun releasePlayers() {
         try { mixer?.close() } catch (_: Exception) { }
         mixer = null
