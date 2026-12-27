@@ -44,6 +44,7 @@ class StemSeparationActivity : AppCompatActivity() {
     private var pendingExportFile: File? = null
     private var pendingExportFormat = "wav"
     private var pendingAacBitrate = 192_000
+    private var pendingFolderExportDir: File? = null
     private var progressStartedAt = 0L
     private var lastProgressFraction = 0f
     private var status: TextView? = null
@@ -344,6 +345,7 @@ class StemSeparationActivity : AppCompatActivity() {
             .setTitle("Экспорт папки с дорожками")
             .setMessage("Выбери папку телефона. Все WAV-дорожки будут скопированы туда без сжатия.")
             .setPositiveButton("Выбрать папку") { _, _ ->
+                pendingFolderExportDir = latest
                 startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_OUTPUT_TREE)
             }
             .setNeutralButton("Показать дорожки") { _, _ ->
@@ -356,7 +358,8 @@ class StemSeparationActivity : AppCompatActivity() {
     }
 
     private fun copySessionToTree(treeUri: Uri) {
-        val session = lastOutputDir?.takeIf { it.exists() } ?: throw IOException("Нет готовой папки с результатами.")
+        val session = (pendingFolderExportDir ?: lastOutputDir)?.takeIf { it.exists() }
+            ?: throw IOException("Нет готовой папки с результатами.")
         val files = session.listFiles()?.filter { it.isFile && it.extension.equals("wav", true) } ?: emptyList()
         if (files.isEmpty()) throw IOException("В папке нет WAV-дорожек.")
         val parent = androidx.documentfile.provider.DocumentFile.fromTreeUri(this, treeUri)
@@ -372,6 +375,7 @@ class StemSeparationActivity : AppCompatActivity() {
         }
         Toast.makeText(this, "Скопировано дорожек: $copied", Toast.LENGTH_LONG).show()
         status?.text = "Результаты скопированы в выбранную папку телефона."
+        pendingFolderExportDir = null
     }
 
     private fun startStemExport(file: File, mime: String, extension: String) {
