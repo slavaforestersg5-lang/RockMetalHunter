@@ -53,8 +53,12 @@ class StemSeparationActivity : AppCompatActivity() {
     private val ticker = object : Runnable {
         override fun run() {
             val m = mixer
-            if (m != null && m.duration > 0 && positionBar?.isPressed != true)
-                positionBar?.progress = (m.currentPosition * 1000L / m.duration).toInt().coerceIn(0, 1000)
+            if (m != null && m.duration > 0) {
+                if (positionBar?.isPressed != true)
+                    positionBar?.progress = (m.currentPosition * 1000L / m.duration).toInt().coerceIn(0, 1000)
+                if (!m.isPlaying && m.currentPosition >= m.duration)
+                    playButton?.text = "▶  СЛУШАТЬ"
+            }
             handler.postDelayed(this, 300)
         }
     }
