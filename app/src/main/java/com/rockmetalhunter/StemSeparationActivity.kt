@@ -557,43 +557,72 @@ class StemSeparationActivity : AppCompatActivity() {
     }
 
     private fun exportStem(destination: Uri) {
-        val source = pendingExportFile ?: return
+        val source = pendingExportFile?.takeIf { it.isFile && it.length() > 44L } ?: run {
+            Toast.makeText(this, "Немає готового файлу для збереження.", Toast.LENGTH_LONG).show()
+            return
+        }
         val format = pendingExportFormat
         val bitrate = pendingAacBitrate
         val targetRate = pendingSampleRate
+        // Detach the temporary quick-mix file from shared UI state before the worker starts.
+        val quickTemp = pendingQuickExportTemp
+        pendingQuickExportTemp = null
+
         worker.execute {
-            val converted = File(cacheDir, "stem_rate_${System.currentTimeMillis()}.wav")
-            val encoded = File(cacheDir, "stem_export_${System.currentTimeMillis()}.m4a")
+            val converted = File.createTempFile("stem-rate-", ".wav", cacheDir).apply { delete() }
+            val encoded = File.createTempFile("stem-aac-", ".m4a", cacheDir).apply { delete() }
+            var stage = "підготовка аудіо"
             try {
                 val sourceRate = readWavSampleRate(source)
                 val exportSource = if (sourceRate != targetRate) {
+                    stage = "перетворення частоти $sourceRate → $targetRate Гц"
                     resampleWavPcm16Stereo(source, converted, targetRate)
                     converted
                 } else source
+
                 if (format == "aac") {
+                    stage = "кодування M4A/AAC"
                     encodeWavToAac(exportSource, encoded, bitrate)
-                    contentResolver.openOutputStream(destination, "w")?.use { output ->
-                        encoded.inputStream().buffered().use { input -> input.copyTo(output) }
-                    } ?: throw IOException("Не вдалося відкрити місце збереження.")
+                    stage = "запис M4A у вибране місце"
+                    copyFileToDocument(encoded, destination)
                 } else {
-                    contentResolver.openOutputStream(destination, "w")?.use { output ->
-                        exportSource.inputStream().buffered().use { input -> input.copyTo(output) }
-                    } ?: throw IOException("Не вдалося відкрити місце збереження.")
+                    stage = "запис WAV у вибране місце"
+                    copyFileToDocument(exportSource, destination)
                 }
+
                 handler.post {
                     val rateLabel = if (targetRate == 48000) "48 кГц" else "44,1 кГц"
-                    Toast.makeText(this, "Збережено • $rateLabel" + if (format == "aac") " • M4A/AAC" else " • WAV", Toast.LENGTH_LONG).show()
+                    Toast.makeText(this, "Збережено • $rateLabel" +
+                        if (format == "aac") " • M4A/AAC" else " • WAV", Toast.LENGTH_LONG).show()
                 }
             } catch (e: Exception) {
-                handler.post { Toast.makeText(this, "Помилка збереження: ${e.message ?: "невідома помилка"}", Toast.LENGTH_LONG).show() }
+                val reason = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
+                handler.post {
+                    Toast.makeText(this, "Збій на етапі «$stage»: $reason", Toast.LENGTH_LONG).show()
+                }
             } finally {
                 converted.delete()
                 encoded.delete()
-                pendingQuickExportTemp?.delete()
-                pendingQuickExportTemp = null
+                quickTemp?.delete()
                 pendingExportFile = null
             }
         }
+    }
+
+    private fun copyFileToDocument(source: File, destination: Uri) {
+        if (!source.isFile || source.length() <= 0L)
+            throw IOException("Вихідний аудіофайл порожній або відсутній.")
+        var copied = 0L
+        val output = contentResolver.openOutputStream(destination, "wt")
+            ?: throw IOException("Android не відкрив вибраний файл. Спробуйте іншу папку.")
+        output.buffered().use { target ->
+            source.inputStream().buffered().use { input ->
+                copied = input.copyTo(target, 64 * 1024)
+            }
+            target.flush()
+        }
+        if (copied != source.length())
+            throw IOException("Записано $copied із ${source.length()} байтів. Файл збережено не повністю.")
     }
 
     private fun readWavSampleRate(file: File): Int {
