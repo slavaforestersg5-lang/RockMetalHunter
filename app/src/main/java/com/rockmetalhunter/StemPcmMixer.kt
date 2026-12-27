@@ -132,21 +132,26 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
         val output = ShortArray(chunkFrames * channels)
         try {
             while (!released) {
-                synchronized(lock) {
+                val shouldContinue = synchronized(lock) {
                     while (!released && !playing && requestedSeek == null) lock.wait()
-                    if (released) break
-                    val seek = requestedSeek
-                    if (seek != null) {
-                        audioTrack.pause()
-                        audioTrack.flush()
-                        wavs.forEach { it.file.seek(it.dataOffset + seek * channels * 2L) }
-                        baseFrame = seek
-                        requestedSeek = null
-                        if (playing) audioTrack.play()
-                    } else if (playing && audioTrack.playState != AudioTrack.PLAYSTATE_PLAYING) {
-                        audioTrack.play()
+                    if (released) {
+                        false
+                    } else {
+                        val seek = requestedSeek
+                        if (seek != null) {
+                            audioTrack.pause()
+                            audioTrack.flush()
+                            wavs.forEach { it.file.seek(it.dataOffset + seek * channels * 2L) }
+                            baseFrame = seek
+                            requestedSeek = null
+                            if (playing) audioTrack.play()
+                        } else if (playing && audioTrack.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                            audioTrack.play()
+                        }
+                        true
                     }
                 }
+                if (!shouldContinue) break
                 if (!playing) continue
                 val cursor = wavs.first().file.filePointer
                 val first = wavs.first()
@@ -215,16 +220,16 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
             var dataSize = -1L
             while (raf.filePointer + 8 <= raf.length()) {
                 val id = readFourCC(raf)
-                val size = Integer.toUnsignedLong(Integer.reverseBytes(raf.readInt()))
+                val size = Integer.toUnsignedLong(java.lang.Integer.reverseBytes(raf.readInt()))
                 val start = raf.filePointer
                 when (id) {
                     "fmt " -> {
                         if (size < 16L) throw IOException("Заголовок WAV повреждён: ${file.name}")
-                        format = Short.reverseBytes(raf.readShort()).toInt() and 0xffff
-                        channelCount = Short.reverseBytes(raf.readShort()).toInt() and 0xffff
-                        rate = Integer.reverseBytes(raf.readInt())
+                        format = java.lang.Short.reverseBytes(raf.readShort()).toInt() and 0xffff
+                        channelCount = java.lang.Short.reverseBytes(raf.readShort()).toInt() and 0xffff
+                        rate = java.lang.Integer.reverseBytes(raf.readInt())
                         raf.skipBytes(6)
-                        bits = Short.reverseBytes(raf.readShort()).toInt() and 0xffff
+                        bits = java.lang.Short.reverseBytes(raf.readShort()).toInt() and 0xffff
                     }
                     "data" -> { dataOffset = start; dataSize = min(size, raf.length() - start); break }
                 }
