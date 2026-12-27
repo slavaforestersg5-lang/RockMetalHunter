@@ -413,7 +413,7 @@ class StemSeparationActivity : AppCompatActivity() {
                     Toast.makeText(this, if (format == "aac") "Збережено у форматі M4A (AAC)." else "WAV збережено без повторного стиснення.", Toast.LENGTH_LONG).show()
                 }
             } catch (e: Exception) {
-                handler.post { Toast.makeText(this, "Ошибка сохранения: ${e.message ?: "неизвестная ошибка"}", Toast.LENGTH_LONG).show() }
+                handler.post { Toast.makeText(this, "Помилка збереження: ${e.message ?: "невідома помилка"}", Toast.LENGTH_LONG).show() }
             } finally {
                 temp.delete()
                 pendingExportFile = null
