@@ -625,6 +625,7 @@ class MainActivity : AppCompatActivity() {
             drawer.addView(item, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(8) })
         }
         addDrawerItem("★  Обране (${favorites.size})") { openFavoritesFromDrawer() }
+        addDrawerItem("♫  Останній список") { openSavedPlaybackList() }
         drawer.addView(Button(this).apply {
             text = "📻  Радіо"
             textSize = 13f
@@ -2256,6 +2257,58 @@ class MainActivity : AppCompatActivity() {
         horizontalPages.post { horizontalPages.smoothScrollTo(horizontalPages.width, 0) }
     }
 
+    private fun openSavedPlaybackList() {
+        val raw = getSharedPreferences("rockmetal", MODE_PRIVATE)
+            .getString("last_playback", null)
+        if (raw.isNullOrBlank()) {
+            Toast.makeText(this, "Збереженого списку ще немає", Toast.LENGTH_SHORT).show()
+            return
+        }
+        try {
+            val saved = JSONObject(raw)
+            val savedQueue = saved.optJSONArray("queue")
+            val tracks = ArrayList<Track>()
+            if (savedQueue != null) {
+                for (i in 0 until savedQueue.length()) {
+                    val item = savedQueue.optJSONObject(i) ?: continue
+                    val id = item.optString("id", "")
+                    val uri = item.optString("preview", "")
+                    if (id.isBlank() || uri.isBlank() || id.startsWith("radio:")) continue
+                    tracks.add(Track(
+                        id,
+                        item.optString("name", "Невідомий трек"),
+                        item.optString("artist", ""),
+                        uri,
+                        item.optString("artwork", ""),
+                        item.optString("album", ""),
+                        item.optString("source", "Збережений список")
+                    ))
+                }
+            }
+            if (tracks.isEmpty()) {
+                val id = saved.optString("id", "")
+                val uri = saved.optString("preview", "")
+                if (id.isNotBlank() && uri.isNotBlank() && !id.startsWith("radio:")) {
+                    tracks.add(Track(id, saved.optString("name", "Невідомий трек"),
+                        saved.optString("artist", ""), uri, saved.optString("artwork", ""),
+                        saved.optString("album", ""), saved.optString("source", "Збережений список")))
+                }
+            }
+            if (tracks.isEmpty()) {
+                Toast.makeText(this, "У збереженому списку немає доступних треків", Toast.LENGTH_LONG).show()
+                return
+            }
+            currentTracks = tracks.toList()
+            showingFavorites = false
+            showingHistory = false
+            renderTracks(tracks)
+            status.text = "ОСТАННІЙ СПИСОК • ${tracks.size} треків"
+            horizontalPages.post { horizontalPages.smoothScrollTo(horizontalPages.width, 0) }
+        } catch (error: Exception) {
+            status.text = "Не вдалося відкрити збережений список: " + (error.localizedMessage ?: "помилка")
+        }
+    }
+
     private fun saveLastPlayback(p: Player?, trackOverride: Track? = null) {
         val player = p ?: return
         val item = player.currentMediaItem ?: return
@@ -2702,9 +2755,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
-        // A MediaSessionService cannot stop while this Activity's controller
-        // remains bound. Release it before Android delivers onTaskRemoved.
+        // Persist the full queue and current position before stopping/releasing the service.
         if (isFinishing) {
+            saveLastPlayback(controller)
             try { controller?.stop() } catch (_: Exception) { }
             controllerFuture?.let {
                 try { MediaController.releaseFuture(it) } catch (_: Exception) { }
@@ -2716,6 +2769,8 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        // Save once more while the controller is still available.
+        saveLastPlayback(controller)
         // A task removed from Recents is not guaranteed to have isFinishing=true.
         // Always release the MediaController so MusicService can fully shut down.
         controllerFuture?.let {
