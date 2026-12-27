@@ -313,16 +313,115 @@ class StemSeparationActivity : AppCompatActivity() {
             String.format(java.util.Locale.getDefault(), "%02d:%02d", minutes, seconds)
     }
 
+    private data class QuickExportMode(
+        val title: String,
+        val fileName: String,
+        val gains: IntArray
+    )
+
+    private fun quickExportModes() = listOf(
+        QuickExportMode("Лише вокал", "Vocal", intArrayOf(0, 0, 0, 100, 0, 0)),
+        QuickExportMode("Лише гітара", "Guitar", intArrayOf(0, 0, 0, 0, 100, 0)),
+        QuickExportMode("Лише ударні", "Drums", intArrayOf(100, 0, 0, 0, 0, 0)),
+        QuickExportMode("Без вокалу", "Instrumental", intArrayOf(100, 100, 100, 0, 100, 100))
+    )
+
+    private var pendingQuickExportTemp: File? = null
+
     private fun chooseStemToExport() {
-        val files = lastOutputDir?.listFiles()?.filter { it.isFile && it.extension.equals("wav", true) } ?: emptyList()
-        if (files.isEmpty()) {
+        val session = lastOutputDir?.takeIf { it.isDirectory }
+        val stems = session?.let { dir -> STEMS.map { File(dir, "$it.wav") } }
+        if (session == null || stems == null || stems.any { !it.isFile }) {
             Toast.makeText(this, "Спочатку розділіть пісню — готові доріжки з’являться тут.", Toast.LENGTH_LONG).show()
             return
         }
-        AlertDialog.Builder(this).setTitle("Оберіть доріжку")
-            .setItems(files.map { it.nameWithoutExtension }.toTypedArray()) { _, which ->
-                chooseExportFormat(files[which])
+        val modes = quickExportModes()
+        AlertDialog.Builder(this).setTitle("Оберіть швидкий варіант")
+            .setItems(modes.map { it.title }.toTypedArray()) { _, which ->
+                val mode = modes[which]
+                worker.execute {
+                    val mixed = File(cacheDir, "quick_" + mode.fileName + "_" + System.currentTimeMillis() + ".wav")
+                    try {
+                        mixStemsToWav(stems, mode.gains, mixed)
+                        handler.post {
+                            pendingQuickExportTemp = mixed
+                            chooseExportFormat(mixed)
+                        }
+                    } catch (e: Exception) {
+                        mixed.delete()
+                        handler.post {
+                            Toast.makeText(this, "Не вдалося підготувати мікс: " + (e.message ?: "помилка"), Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }
             }.setNegativeButton("Скасувати", null).show()
+    }
+
+    // Mixes aligned six-stem PCM files without modifying the original stems.
+    private fun mixStemsToWav(files: List<File>, gains: IntArray, output: File) {
+        if (files.size != 6 || gains.size != 6) throw IOException("Неповний набір доріжок.")
+        val inputs = files.map { RandomAccessFile(it, "r") }
+        try {
+            val dataSizes = LongArray(6)
+            var sampleRate = 0
+            inputs.forEachIndexed { index, input ->
+                val header = ByteArray(44)
+                input.seek(0)
+                input.readFully(header)
+                val h = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+                if (String(header, 0, 4, Charsets.US_ASCII) != "RIFF" ||
+                    String(header, 8, 4, Charsets.US_ASCII) != "WAVE" ||
+                    h.getShort(20).toInt() != 1 || h.getShort(22).toInt() != 2 ||
+                    h.getShort(34).toInt() != 16 || String(header, 36, 4, Charsets.US_ASCII) != "data") {
+                    throw IOException("Підтримується лише стерео WAV PCM 16-bit.")
+                }
+                val rate = h.getInt(24)
+                if (index == 0) sampleRate = rate
+                if (rate != sampleRate) throw IOException("Частоти дискретизації доріжок не збігаються.")
+                dataSizes[index] = h.getInt(40).toLong() and 0xffffffffL
+                input.seek(44)
+            }
+            val bytes = dataSizes.minOrNull() ?: throw IOException("Немає аудіоданих.")
+            val alignedBytes = bytes - bytes % 4L
+            if (alignedBytes <= 0L || alignedBytes > 0xffffffffL - 36L)
+                throw IOException("Некоректна тривалість аудіо.")
+            output.outputStream().buffered().use { out ->
+                val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
+                header.put("RIFF".toByteArray(Charsets.US_ASCII))
+                header.putInt((36L + alignedBytes).toInt())
+                header.put("WAVEfmt ".toByteArray(Charsets.US_ASCII))
+                header.putInt(16); header.putShort(1); header.putShort(2)
+                header.putInt(sampleRate); header.putInt(sampleRate * 4)
+                header.putShort(4); header.putShort(16)
+                header.put("data".toByteArray(Charsets.US_ASCII)); header.putInt(alignedBytes.toInt())
+                out.write(header.array())
+                val chunkBytes = 16 * 1024
+                val buffers = Array(6) { ByteArray(chunkBytes) }
+                val result = ByteArray(chunkBytes)
+                var remaining = alignedBytes
+                while (remaining > 0L) {
+                    val count = minOf(chunkBytes.toLong(), remaining).toInt().let { it - it % 4 }
+                    for (i in inputs.indices) inputs[i].readFully(buffers[i], 0, count)
+                    var p = 0
+                    while (p < count) {
+                        var value = 0f
+                        for (i in inputs.indices) {
+                            if (gains[i] == 0) continue
+                            val sample = ((buffers[i][p].toInt() and 255) or (buffers[i][p + 1].toInt() shl 8)).toShort().toInt()
+                            value += sample * gains[i] / 100f
+                        }
+                        val clipped = value.coerceIn(-32768f, 32767f).toInt().toShort().toInt()
+                        result[p] = clipped.toByte()
+                        result[p + 1] = (clipped shr 8).toByte()
+                        p += 2
+                    }
+                    out.write(result, 0, count)
+                    remaining -= count
+                }
+            }
+        } finally {
+            inputs.forEach { try { it.close() } catch (_: Exception) { } }
+        }
     }
 
     private fun chooseExportFormat(file: File) {
@@ -423,6 +522,8 @@ class StemSeparationActivity : AppCompatActivity() {
                 handler.post { Toast.makeText(this, "Помилка збереження: ${e.message ?: "неизвестная помилка"}", Toast.LENGTH_LONG).show() }
             } finally {
                 temp.delete()
+                pendingQuickExportTemp?.delete()
+                pendingQuickExportTemp = null
                 pendingExportFile = null
             }
         }
