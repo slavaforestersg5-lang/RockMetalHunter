@@ -2629,7 +2629,7 @@ class MainActivity : AppCompatActivity() {
         val panelWidth = sheet.width / 5
         val left = index * panelWidth
         val width = if (index == 4) sheet.width - left else panelWidth
-        return BitmapFactory.createBitmap(sheet, left, 0, width, sheet.height).also {
+        return android.graphics.Bitmap.createBitmap(sheet, left, 0, width, sheet.height).also {
             skinPhotoCache[index] = it
         }
     }
