@@ -9,6 +9,7 @@ import java.io.IOException
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 
@@ -112,6 +113,7 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
     fun pause() {
         synchronized(lock) {
             playing = false
+            try { audioTrack.pause() } catch (_: Exception) { }
             lock.notifyAll()
         }
     }
@@ -151,10 +153,16 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
                 val frame = ((cursor - first.dataOffset) / (channels * 2L)).coerceAtLeast(0L)
                 val count = min(chunkFrames.toLong(), totalFrames - frame).toInt()
                 if (count <= 0) {
+                    while (!released && playing &&
+                        (audioTrack.playbackHeadPosition.toLong() and 0xffffffffL) < totalFrames - baseFrame) {
+                        Thread.sleep(10)
+                    }
                     synchronized(lock) {
-                        playing = false
-                        endReached = true
-                        audioTrack.pause()
+                        if (playing && !released) {
+                            playing = false
+                            endReached = true
+                            audioTrack.pause()
+                        }
                     }
                     continue
                 }
@@ -170,7 +178,10 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
                             (input[stem][offset + 1].toInt() shl 8)).toShort().toInt()
                         mixed += sample * (1f / 32768f) * levels[stem]
                     }
-                    output[s] = (mixed.coerceIn(-1f, 0.9999695f) * 32768f).toInt().toShort()
+                    val magnitude = kotlin.math.abs(mixed)
+                    val limited = if (magnitude <= 0.85f) magnitude else
+                        0.85f + 0.15f * (1f - exp(-((magnitude - 0.85f) / 0.15f)))
+                    output[s] = ((if (mixed < 0f) -limited else limited).coerceIn(-1f, 0.9999695f) * 32768f).toInt().toShort()
                 }
                 var written = 0
                 while (written < sampleCount && playing && !released) {
