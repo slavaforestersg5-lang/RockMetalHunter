@@ -45,6 +45,12 @@ class StemSeparationActivity : AppCompatActivity() {
             field = value
             exportPrefs.edit().putInt("aac_bitrate", value).apply()
         }
+    private var pendingSampleRate = 44100
+        get() = field
+        set(value) {
+            field = value
+            exportPrefs.edit().putInt("sample_rate", value).apply()
+        }
     private var pendingFolderExportDir: File? = null
     private val exportPrefs by lazy { getSharedPreferences("stem_export_settings", MODE_PRIVATE) }
     private fun savedExportTree(): Uri? =
@@ -53,6 +59,7 @@ class StemSeparationActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pendingAacBitrate = exportPrefs.getInt("aac_bitrate", 192_000)
+        pendingSampleRate = exportPrefs.getInt("sample_rate", 44100).let { if (it == 48000) 48000 else 44100 }
         buildUi()
         if (Build.VERSION.SDK_INT < 29 || Build.SUPPORTED_ABIS.none { it == "arm64-v8a" }) {
             status?.text = "Потрібен Android 10 або новіший і 64-бітний процесор ARM."
@@ -466,16 +473,27 @@ class StemSeparationActivity : AppCompatActivity() {
             .setItems(arrayOf("WAV — без втрати якості", "M4A (AAC) — із вибором бітрейту")) { _, which ->
                 if (which == 0) {
                     pendingExportFormat = "wav"
-                    startStemExport(file, "audio/wav", ".wav")
+                    chooseExportSampleRate(file)
                 } else {
                     val rates = intArrayOf(128_000, 192_000, 256_000, 320_000)
                     AlertDialog.Builder(this).setTitle("Бітрейт AAC")
-                        .setItems(arrayOf("128 кбит/с", "192 кбит/с", "256 кбит/с", "320 кбит/с")) { _, rateIndex ->
+                        .setItems(arrayOf("128 кбіт/с", "192 кбіт/с", "256 кбіт/с", "320 кбіт/с")) { _, rateIndex ->
                             pendingAacBitrate = rates[rateIndex]
                             pendingExportFormat = "aac"
-                            startStemExport(file, "audio/mp4", ".m4a")
+                            chooseExportSampleRate(file)
                         }.setNegativeButton("Назад", null).show()
                 }
+            }.setNegativeButton("Скасувати", null).show()
+    }
+
+    private fun chooseExportSampleRate(file: File) {
+        AlertDialog.Builder(this).setTitle("Частота дискретизації")
+            .setItems(arrayOf("44,1 кГц — стандартна якість", "48 кГц — висока частота")) { _, index ->
+                pendingSampleRate = if (index == 0) 44100 else 48000
+                if (pendingExportFormat == "aac")
+                    startStemExport(file, "audio/mp4", ".m4a")
+                else
+                    startStemExport(file, "audio/wav", ".wav")
             }.setNegativeButton("Скасувати", null).show()
     }
 
@@ -542,29 +560,143 @@ class StemSeparationActivity : AppCompatActivity() {
         val source = pendingExportFile ?: return
         val format = pendingExportFormat
         val bitrate = pendingAacBitrate
+        val targetRate = pendingSampleRate
         worker.execute {
-            val temp = File(cacheDir, "stem_export_${System.currentTimeMillis()}.m4a")
+            val converted = File(cacheDir, "stem_rate_${System.currentTimeMillis()}.wav")
+            val encoded = File(cacheDir, "stem_export_${System.currentTimeMillis()}.m4a")
             try {
+                val sourceRate = readWavSampleRate(source)
+                val exportSource = if (sourceRate != targetRate) {
+                    resampleWavPcm16Stereo(source, converted, targetRate)
+                    converted
+                } else source
                 if (format == "aac") {
-                    encodeWavToAac(source, temp, bitrate)
+                    encodeWavToAac(exportSource, encoded, bitrate)
                     contentResolver.openOutputStream(destination, "w")?.use { output ->
-                        temp.inputStream().buffered().use { input -> input.copyTo(output) }
+                        encoded.inputStream().buffered().use { input -> input.copyTo(output) }
                     } ?: throw IOException("Не вдалося відкрити місце збереження.")
                 } else {
                     contentResolver.openOutputStream(destination, "w")?.use { output ->
-                        source.inputStream().buffered().use { input -> input.copyTo(output) }
+                        exportSource.inputStream().buffered().use { input -> input.copyTo(output) }
                     } ?: throw IOException("Не вдалося відкрити місце збереження.")
                 }
                 handler.post {
-                    Toast.makeText(this, if (format == "aac") "Збережено у форматі M4A (AAC)." else "WAV збережено без повторного стиснення.", Toast.LENGTH_LONG).show()
+                    val rateLabel = if (targetRate == 48000) "48 кГц" else "44,1 кГц"
+                    Toast.makeText(this, "Збережено • $rateLabel" + if (format == "aac") " • M4A/AAC" else " • WAV", Toast.LENGTH_LONG).show()
                 }
             } catch (e: Exception) {
-                handler.post { Toast.makeText(this, "Помилка збереження: ${e.message ?: "неизвестная помилка"}", Toast.LENGTH_LONG).show() }
+                handler.post { Toast.makeText(this, "Помилка збереження: ${e.message ?: "невідома помилка"}", Toast.LENGTH_LONG).show() }
             } finally {
-                temp.delete()
+                converted.delete()
+                encoded.delete()
                 pendingQuickExportTemp?.delete()
                 pendingQuickExportTemp = null
                 pendingExportFile = null
+            }
+        }
+    }
+
+    private fun readWavSampleRate(file: File): Int {
+        RandomAccessFile(file, "r").use { input ->
+            val header = ByteArray(44)
+            input.readFully(header)
+            val h = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+            if (String(header, 0, 4, Charsets.US_ASCII) != "RIFF" ||
+                String(header, 8, 4, Charsets.US_ASCII) != "WAVE" ||
+                h.getShort(20).toInt() != 1 || h.getShort(22).toInt() != 2 ||
+                h.getShort(34).toInt() != 16 || String(header, 36, 4, Charsets.US_ASCII) != "data")
+                throw IOException("Підтримується лише стерео WAV PCM 16-bit.")
+            return h.getInt(24).also { if (it <= 0) throw IOException("Некоректна частота дискретизації.") }
+        }
+    }
+
+    // Streaming 8-tap windowed-sinc resampler. It keeps only a small PCM ring
+    // buffer in memory and writes a valid WAV header for the new sample rate.
+    private fun resampleWavPcm16Stereo(source: File, destination: File, targetRate: Int) {
+        if (targetRate != 44100 && targetRate != 48000) throw IOException("Непідтримувана частота дискретизації.")
+        RandomAccessFile(source, "r").use { input ->
+            val header = ByteArray(44)
+            input.readFully(header)
+            val h = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+            if (String(header, 0, 4, Charsets.US_ASCII) != "RIFF" ||
+                String(header, 8, 4, Charsets.US_ASCII) != "WAVE" ||
+                h.getShort(20).toInt() != 1 || h.getShort(22).toInt() != 2 ||
+                h.getShort(34).toInt() != 16 || String(header, 36, 4, Charsets.US_ASCII) != "data")
+                throw IOException("Підтримується лише стерео WAV PCM 16-bit.")
+            val sourceRate = h.getInt(24)
+            val dataBytes = h.getInt(40).toLong() and 0xffffffffL
+            val sourceFrames = dataBytes / 4L
+            if (sourceRate <= 0 || sourceFrames <= 0L) throw IOException("WAV не містить аудіоданих.")
+            val outputFrames = kotlin.math.round(sourceFrames.toDouble() * targetRate / sourceRate).toLong()
+            val outputBytes = outputFrames * 4L
+            if (outputBytes > 0xffffffffL - 36L) throw IOException("Файл завеликий для WAV.")
+            val outHeader = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN).apply {
+                put("RIFF".toByteArray(Charsets.US_ASCII)); putInt((36L + outputBytes).toInt())
+                put("WAVEfmt ".toByteArray(Charsets.US_ASCII)); putInt(16); putShort(1); putShort(2)
+                putInt(targetRate); putInt(targetRate * 4); putShort(4); putShort(16)
+                put("data".toByteArray(Charsets.US_ASCII)); putInt(outputBytes.toInt())
+            }.array()
+            val cutoff = minOf(1.0, targetRate.toDouble() / sourceRate) * 0.94
+            val phases = 256
+            val coefficients = Array(phases) { phase ->
+                val fraction = phase.toDouble() / phases
+                DoubleArray(8).also { coeff ->
+                    var sum = 0.0
+                    for (tap in 0 until 8) {
+                        val x = tap - 3.0 - fraction
+                        val ax = kotlin.math.abs(x)
+                        val window = if (ax >= 4.0) 0.0 else
+                            0.42 + 0.5 * kotlin.math.cos(Math.PI * x / 4.0) +
+                                0.08 * kotlin.math.cos(2.0 * Math.PI * x / 4.0)
+                        val z = cutoff * x
+                        val sinc = if (kotlin.math.abs(z) < 1e-9) 1.0 else kotlin.math.sin(Math.PI * z) / (Math.PI * z)
+                        coeff[tap] = cutoff * sinc * window
+                        sum += coeff[tap]
+                    }
+                    if (kotlin.math.abs(sum) > 1e-12) for (i in coeff.indices) coeff[i] /= sum
+                }
+            }
+            val left = ShortArray(16)
+            val right = ShortArray(16)
+            var loadedThrough = -1L
+            val outputBuffer = ByteArray(32 * 1024)
+            var outputPosition = 0
+            FileOutputStream(destination).buffered().use { out ->
+                out.write(outHeader)
+                fun loadUntil(frame: Long) {
+                    while (loadedThrough < frame && loadedThrough + 1L < sourceFrames) {
+                        val next = loadedThrough + 1L
+                        val lo = input.readUnsignedByte() or (input.readUnsignedByte() shl 8)
+                        val ro = input.readUnsignedByte() or (input.readUnsignedByte() shl 8)
+                        left[(next % 16L).toInt()] = lo.toShort()
+                        right[(next % 16L).toInt()] = ro.toShort()
+                        loadedThrough = next
+                    }
+                }
+                fun writeSample(value: Int) {
+                    outputBuffer[outputPosition++] = value.toByte()
+                    outputBuffer[outputPosition++] = (value shr 8).toByte()
+                    if (outputPosition >= outputBuffer.size - 4) { out.write(outputBuffer, 0, outputPosition); outputPosition = 0 }
+                }
+                for (frame in 0 until outputFrames) {
+                    val position = frame.toDouble() * sourceRate / targetRate
+                    val center = kotlin.math.floor(position).toLong()
+                    loadUntil(center + 4L)
+                    val phase = (((position - center) * phases).toInt()).coerceIn(0, phases - 1)
+                    var l = 0.0
+                    var r = 0.0
+                    for (tap in 0 until 8) {
+                        val index = center + tap - 3L
+                        if (index < 0L || index >= sourceFrames || loadedThrough - index >= 16L) continue
+                        val slot = (index % 16L).toInt()
+                        val weight = coefficients[phase][tap]
+                        l += left[slot].toInt() * weight
+                        r += right[slot].toInt() * weight
+                    }
+                    writeSample(l.toInt().coerceIn(-32768, 32767))
+                    writeSample(r.toInt().coerceIn(-32768, 32767))
+                }
+                if (outputPosition > 0) out.write(outputBuffer, 0, outputPosition)
             }
         }
     }
@@ -581,10 +713,12 @@ class StemSeparationActivity : AppCompatActivity() {
             if (String(header, 0, 4, Charsets.US_ASCII) != "RIFF" ||
                 String(header, 8, 4, Charsets.US_ASCII) != "WAVE" ||
                 h.getShort(20).toInt() != 1 || h.getShort(22).toInt() != 2 ||
-                h.getInt(24) != 44100 || h.getShort(34).toInt() != 16) {
-                throw IOException("Очікувався WAV PCM 16-bit stereo 44,1 кГц.")
+                h.getShort(34).toInt() != 16) {
+                throw IOException("Очікувався WAV PCM 16-bit stereo.")
             }
-            val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, 44100, 2).apply {
+            val sampleRate = h.getInt(24)
+            if (sampleRate != 44100 && sampleRate != 48000) throw IOException("AAC підтримує 44,1 або 48 кГц.")
+            val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, 2).apply {
                 setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
                 setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
                 setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384)
@@ -608,12 +742,12 @@ class StemSeparationActivity : AppCompatActivity() {
                         buffer.clear()
                         val count = input.read(pcm, 0, minOf(buffer.remaining(), pcm.size))
                         if (count <= 0) {
-                            val pts = queuedBytes * 1_000_000L / (44100L * 2L * 2L)
+                            val pts = queuedBytes * 1_000_000L / (sampleRate.toLong() * 2L * 2L)
                             encoder.queueInputBuffer(ix, 0, 0, pts, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
                             inputDone = true
                         } else {
                             buffer.put(pcm, 0, count)
-                            val pts = queuedBytes * 1_000_000L / (44100L * 2L * 2L)
+                            val pts = queuedBytes * 1_000_000L / (sampleRate.toLong() * 2L * 2L)
                             encoder.queueInputBuffer(ix, 0, count, pts, 0)
                             queuedBytes += count
                         }
