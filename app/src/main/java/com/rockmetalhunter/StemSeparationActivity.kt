@@ -26,7 +26,7 @@ class StemSeparationActivity : AppCompatActivity() {
         private const val MODEL_URL = "https://huggingface.co/adefossez/HTDemucs-6s/resolve/3c5ee475be622df764938de97e4281a7b07ffa58/5c90dfd2.safetensors"
         private const val MODEL_SHA = "d2a1745f0744721f6b8ca5bf469b67c651ea5ed1b52998cab033b2158609d411"
         private val STEMS = listOf("drums", "bass", "other", "vocals", "guitar", "piano")
-        private val LABELS = listOf("Ударные", "Бас-гитара", "Другие инструменты", "Голос", "Гитара", "Клавишные")
+        private val LABELS = listOf("Ударні", "Бас-гітара", "Інші інструменти", "Вокал", "Гітара", "Клавішні")
     }
     private val worker = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
@@ -41,6 +41,9 @@ class StemSeparationActivity : AppCompatActivity() {
     private var pendingExportFormat = "wav"
     private var pendingAacBitrate = 192_000
     private var pendingFolderExportDir: File? = null
+    private val exportPrefs by lazy { getSharedPreferences("stem_export_settings", MODE_PRIVATE) }
+    private fun savedExportTree(): Uri? =
+        exportPrefs.getString("last_export_tree_uri", null)?.let { Uri.parse(it) }
     private var progressStartedAt = 0L
     private var lastProgressFraction = 0f
     private var status: TextView? = null
@@ -116,12 +119,12 @@ class StemSeparationActivity : AppCompatActivity() {
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(section("ШВИДКІ РЕЖИМИ"))
         val modes1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        modes1.addView(makeButton("Лише вокал") { setMode(3) }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(6); topMargin = dp(3); bottomMargin = dp(3) })
-        modes1.addView(makeButton("Лише ударні") { setMode(0) }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(6); topMargin = dp(3); bottomMargin = dp(3) })
+        modes1.addView(makeButton("Лише вокал") { setMode(3) }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(7); topMargin = dp(3); bottomMargin = dp(3) })
+        modes1.addView(makeButton("Лише гітара") { setMode(4) }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(7); topMargin = dp(3); bottomMargin = dp(3) })
         content.addView(modes1)
         val modes2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        modes2.addView(makeButton("Лише бас-гітара") { setMode(1) }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(6); topMargin = dp(3); bottomMargin = dp(3) })
-        modes2.addView(makeButton("Без вокалу") { setInstrumental() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(6); topMargin = dp(3); bottomMargin = dp(3) })
+        modes2.addView(makeButton("Лише ударні") { setMode(0) }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(7); topMargin = dp(3); bottomMargin = dp(3) })
+        modes2.addView(makeButton("Без вокалу") { setInstrumental() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(7); topMargin = dp(3); bottomMargin = dp(3) })
         content.addView(modes2)
         content.addView(section("ГУЧНІСТЬ ДОРІЖОК"))
         LABELS.forEachIndexed { index, labelText ->
@@ -197,6 +200,7 @@ class StemSeparationActivity : AppCompatActivity() {
             val tree = data?.data ?: return
             try {
                 contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                exportPrefs.edit().putString("last_export_tree_uri", tree.toString()).apply()
                 copySessionToTree(tree)
             } catch (e: Exception) {
                 Toast.makeText(this, "Не вдалося відкрити вибрану папку: ${e.message}", Toast.LENGTH_LONG).show()
@@ -456,7 +460,9 @@ class StemSeparationActivity : AppCompatActivity() {
             .setMessage("Оберіть папку на телефоні. Усі WAV-доріжки буде скопійовано туди без стиснення.")
             .setPositiveButton("Обрати папку") { _, _ ->
                 pendingFolderExportDir = latest
-                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_OUTPUT_TREE)
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                    savedExportTree()?.let { putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, it) }
+                }, PICK_OUTPUT_TREE)
             }
             .setNeutralButton("Показати доріжки") { _, _ ->
                 val stems = latest.listFiles()?.filter { it.isFile && it.extension.equals("wav", true) }?.sortedBy { it.name } ?: emptyList()
@@ -495,6 +501,7 @@ class StemSeparationActivity : AppCompatActivity() {
             addCategory(Intent.CATEGORY_OPENABLE)
             type = mime
             putExtra(Intent.EXTRA_TITLE, title)
+            savedExportTree()?.let { putExtra(android.provider.DocumentsContract.EXTRA_INITIAL_URI, it) }
         }, SAVE_STEM)
     }
 
