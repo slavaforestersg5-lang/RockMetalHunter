@@ -42,6 +42,7 @@ class StemSeparationActivity : AppCompatActivity() {
     private var lastOutputDir: File? = null
     private var pendingExportFile: File? = null
     private var progressStartedAt = 0L
+    private var lastProgressFraction = 0f
     private var status: TextView? = null
     private var fileLabel: TextView? = null
     private var progress: ProgressBar? = null
@@ -203,6 +204,7 @@ class StemSeparationActivity : AppCompatActivity() {
         if (Build.VERSION.SDK_INT < 29 || Build.SUPPORTED_ABIS.none { it == "arm64-v8a" }) return
         startButton?.isEnabled = false
         progressStartedAt = android.os.SystemClock.elapsedRealtime()
+        lastProgressFraction = 0f
         setProgress(0.01f, "Подготовка…")
         worker.execute {
             try {
@@ -246,26 +248,44 @@ class StemSeparationActivity : AppCompatActivity() {
     }
 
     private fun setProgress(value: Float, label: String) {
-        val fraction = value.coerceIn(0f, 1f)
+        val requested = value.coerceIn(0f, 1f)
         handler.post {
+            // Native callbacks and decoding callbacks may arrive close together.
+            // Keep the visible progress monotonic so it never jumps backwards.
+            val fraction = maxOf(lastProgressFraction, requested)
+            lastProgressFraction = fraction
             progress?.progress = (fraction * 1000).toInt()
             val percent = (fraction * 100).toInt()
-            val elapsed = android.os.SystemClock.elapsedRealtime() - progressStartedAt
-            val remaining = if (fraction >= 0.995f) 0L else if (fraction >= 0.05f && progressStartedAt > 0L)
-                (elapsed * (1f - fraction) / fraction).toLong().coerceAtLeast(0L) else -1L
-            val eta = when {
-                fraction >= 0.995f -> " • осталось 0 сек."
-                remaining >= 0L -> " • примерно " + formatDuration(remaining)
-                else -> " • расчёт времени…"
+            val elapsed = if (progressStartedAt > 0L)
+                (android.os.SystemClock.elapsedRealtime() - progressStartedAt).coerceAtLeast(0L) else 0L
+
+            progressLabel?.text = if (fraction >= 0.999f) {
+                "Выполнено 100% • общее время: ${formatDuration(elapsed)}"
+            } else {
+                // ETA is based on total weighted progress, not the duration of
+                // the current phase. It is intentionally hidden until the estimate
+                // has enough elapsed data to be useful.
+                val remaining = if (fraction >= 0.05f && elapsed >= 1500L)
+                    (elapsed.toDouble() * (1.0 - fraction) / fraction).toLong().coerceAtLeast(0L)
+                else -1L
+                val eta = if (remaining >= 0L)
+                    " • осталось примерно ${formatDuration(remaining)}"
+                else
+                    " • рассчитываем время…"
+                "$label • выполнено $percent%$eta"
             }
-            progressLabel?.text = "$label • выполнено $percent% • осталось ${100 - percent}%$eta"
         }
     }
 
     private fun formatDuration(milliseconds: Long): String {
-        val seconds = (milliseconds / 1000L).coerceAtLeast(0L)
-        return if (seconds >= 60L) String.format(java.util.Locale.getDefault(), "%d мин %02d сек", seconds / 60L, seconds % 60L)
-        else "$seconds сек"
+        val totalSeconds = (milliseconds / 1000L).coerceAtLeast(0L)
+        val hours = totalSeconds / 3600L
+        val minutes = (totalSeconds % 3600L) / 60L
+        val seconds = totalSeconds % 60L
+        return if (hours > 0L)
+            String.format(java.util.Locale.getDefault(), "%d:%02d:%02d", hours, minutes, seconds)
+        else
+            String.format(java.util.Locale.getDefault(), "%02d:%02d", minutes, seconds)
     }
 
     private fun chooseStemToExport() {
