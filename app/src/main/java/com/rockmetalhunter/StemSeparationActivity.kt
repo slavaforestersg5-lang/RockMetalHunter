@@ -255,10 +255,10 @@ class StemSeparationActivity : AppCompatActivity() {
                 (elapsed * (1f - fraction) / fraction).toLong().coerceAtLeast(0L) else -1L
             val eta = when {
                 fraction >= 0.995f -> " • осталось 0 сек."
-                remaining >= 0L -> " • осталось " + formatDuration(remaining)
+                remaining >= 0L -> " • примерно " + formatDuration(remaining)
                 else -> " • расчёт времени…"
             }
-            progressLabel?.text = "$label • $percent%$eta"
+            progressLabel?.text = "$label • выполнено $percent% • осталось ${100 - percent}%$eta"
         }
     }
 
