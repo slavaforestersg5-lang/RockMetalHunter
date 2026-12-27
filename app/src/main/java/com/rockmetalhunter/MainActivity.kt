@@ -47,22 +47,24 @@ private data class RadioStation(val name: String, val country: String, val genre
 private data class PlayerSkin(
     val name: String, val background: Int, val panelTop: Int, val panelBottom: Int,
     val accent: Int, val secondary: Int, val button: Int, val border: Int,
-    val text: Int, val muted: Int
+    val text: Int, val muted: Int, val photoIndex: Int
 )
 
 class MainActivity : AppCompatActivity() {
     private val skins = listOf(
-        PlayerSkin("Metal Inferno", 0xFF120907.toInt(), 0xFF54200F.toInt(), 0xFF160A08.toInt(), 0xFFFF6333.toInt(), 0xFFFFB04A.toInt(), 0xFF32150F.toInt(), 0xFFB94A27.toInt(), 0xFFFFF1E8.toInt(), 0xFFD2A99A.toInt()),
-        PlayerSkin("Cyber Neon", 0xFF070B18.toInt(), 0xFF172C52.toInt(), 0xFF080D20.toInt(), 0xFF39E7FF.toInt(), 0xFFB45CFF.toInt(), 0xFF14233D.toInt(), 0xFF397CBA.toInt(), 0xFFF1F7FF.toInt(), 0xFFA4B8D5.toInt()),
-        PlayerSkin("Black Steel", 0xFF090B0E.toInt(), 0xFF252B32.toInt(), 0xFF0B0D10.toInt(), 0xFFC5D0DA.toInt(), 0xFF7F929F.toInt(), 0xFF20262C.toInt(), 0xFF687782.toInt(), 0xFFF0F3F5.toInt(), 0xFFAAB3BA.toInt()),
-        PlayerSkin("Dark Gothic", 0xFF100A16.toInt(), 0xFF35203F.toInt(), 0xFF100A18.toInt(), 0xFFD5A5FF.toInt(), 0xFF9D79C5.toInt(), 0xFF281B32.toInt(), 0xFF76558C.toInt(), 0xFFF7EEFF.toInt(), 0xFFC0ADC9.toInt()),
-        PlayerSkin("Aurora", 0xFF080D18.toInt(), 0xFF1B3044.toInt(), 0xFF090F1B.toInt(), 0xFF83E9F2.toInt(), 0xFF9C8CFF.toInt(), 0xFF142638.toInt(), 0xFF4A91A5.toInt(), 0xFFF7F3F2.toInt(), 0xFF9CB9CA.toInt())
+        PlayerSkin("Classic Rock", 0xFF120907.toInt(), 0xFF54200F.toInt(), 0xFF160A08.toInt(), 0xFFFF453F.toInt(), 0xFFFF9A52.toInt(), 0xFF32150F.toInt(), 0xFFB94A27.toInt(), 0xFFFFF1E8.toInt(), 0xFFD2A99A.toInt(), 0),
+        PlayerSkin("Neon Metal", 0xFF070B18.toInt(), 0xFF172044.toInt(), 0xFF080D20.toInt(), 0xFF42DFFF.toInt(), 0xFFCA55FF.toInt(), 0xFF14233D.toInt(), 0xFF397CBA.toInt(), 0xFFF1F7FF.toInt(), 0xFFA4B8D5.toInt(), 1),
+        PlayerSkin("Dark Forest", 0xFF071018.toInt(), 0xFF142C36.toInt(), 0xFF071018.toInt(), 0xFF65D7E8.toInt(), 0xFF9AB8C4.toInt(), 0xFF10232B.toInt(), 0xFF397C88.toInt(), 0xFFF0F8FA.toInt(), 0xFFA4BBC2.toInt(), 2),
+        PlayerSkin("Fire Storm", 0xFF180804.toInt(), 0xFF59200A.toInt(), 0xFF180804.toInt(), 0xFFFF7A18.toInt(), 0xFFFFC247.toInt(), 0xFF351407.toInt(), 0xFFB94A16.toInt(), 0xFFFFF4E8.toInt(), 0xFFD6A98A.toInt(), 3),
+        PlayerSkin("Minimal Black", 0xFF090B0E.toInt(), 0xFF252B32.toInt(), 0xFF0B0D10.toInt(), 0xFFE1E5E8.toInt(), 0xFF9BA7B0.toInt(), 0xFF20262C.toInt(), 0xFF687782.toInt(), 0xFFF5F6F7.toInt(), 0xFFAAB3BA.toInt(), 4)
     )
     private var selectedSkin = 4
     private lateinit var mainPage: LinearLayout
     private lateinit var resultsPage: LinearLayout
     private lateinit var playerPanel: LinearLayout
     private var playerPanelBackground: GradientDrawable? = null
+    private var skinPhotoSheet: android.graphics.Bitmap? = null
+    private val skinPhotoCache = arrayOfNulls<android.graphics.Bitmap>(5)
     private lateinit var appTitle: TextView
     private lateinit var skinButton: Button
     private var navigationDrawer: View? = null
@@ -2616,19 +2618,86 @@ class MainActivity : AppCompatActivity() {
         playRadioStation(radioStations[nextIndex])
     }
 
+    private fun skinPhoto(index: Int): android.graphics.Bitmap? {
+        if (index !in 0..4) return null
+        skinPhotoCache[index]?.let { return it }
+        val sheet = skinPhotoSheet ?: BitmapFactory.decodeResource(resources, R.drawable.skin_photos)?.also {
+            skinPhotoSheet = it
+        } ?: return null
+        val panelWidth = sheet.width / 5
+        val left = index * panelWidth
+        val width = if (index == 4) sheet.width - left else panelWidth
+        return BitmapFactory.createBitmap(sheet, left, 0, width, sheet.height).also {
+            skinPhotoCache[index] = it
+        }
+    }
+
     private fun showSkinPicker() {
-        val names = skins.map { it.name }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("Оформлення плеєра")
-            .setSingleChoiceItems(names, selectedSkin) { dialog, which ->
-                selectedSkin = which
-                getSharedPreferences("rockmetal", MODE_PRIVATE).edit().putInt("player_skin", which).apply()
+        val descriptions = listOf(
+            "Гітара, сцена та червоне світло",
+            "Неонова гітара й фіолетово-синя енергія",
+            "Вовк, повний місяць і темний ліс",
+            "Палаючий череп та вогняні відблиски",
+            "Стриманий чорний метал і срібло"
+        )
+        val scroll = ScrollView(this).apply { isFillViewport = true }
+        val list = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), dp(6), dp(12), dp(6))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Вибери фото-скін")
+            .setView(scroll)
+            .setNegativeButton("ЗАКРИТИ", null)
+            .create()
+        skins.forEachIndexed { index, skin ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(7), dp(8), dp(7))
+                background = roundedBackground(
+                    if (index == selectedSkin) skin.button else 0xFF171B20.toInt(),
+                    if (index == selectedSkin) skin.accent else 0xFF454B52.toInt()
+                )
+                isClickable = true
+                isFocusable = true
+            }
+            val preview = ImageView(this).apply {
+                setImageBitmap(skinPhoto(index))
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                background = roundedBackground(skin.button, skin.border)
+                clipToOutline = true
+                contentDescription = "Фото оформлення ${skin.name}"
+            }
+            row.addView(preview, LinearLayout.LayoutParams(dp(62), dp(72)))
+            val labels = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), 0, 0, 0)
+            }
+            labels.addView(TextView(this).apply {
+                text = skin.name + if (index == selectedSkin) "  ✓" else ""
+                textSize = 15f
+                typeface = android.graphics.Typeface.DEFAULT_BOLD
+                setTextColor(skin.accent)
+            })
+            labels.addView(TextView(this).apply {
+                text = descriptions[index]
+                textSize = 11f
+                setTextColor(0xFFB9C0C7.toInt())
+                maxLines = 2
+            })
+            row.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
+            row.setOnClickListener {
+                selectedSkin = index
+                getSharedPreferences("rockmetal", MODE_PRIVATE).edit().putInt("player_skin", index).apply()
                 applySkin()
                 dialog.dismiss()
-                Toast.makeText(this, "Скін: ${skins[which].name}", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Скін: ${skin.name}", Toast.LENGTH_SHORT).show()
             }
-            .setNegativeButton("ЗАКРИТИ", null)
-            .show()
+            list.addView(row, LinearLayout.LayoutParams(-1, dp(88)).apply { bottomMargin = dp(8) })
+        }
+        scroll.addView(list)
+        dialog.show()
     }
 
     private fun updatePlayerPulse(level: Float) {
@@ -2673,12 +2742,21 @@ class MainActivity : AppCompatActivity() {
         val skin = skins[selectedSkin]
         mainPage.setBackgroundColor(skin.background)
         resultsPage.setBackgroundColor(skin.background)
+        val photoLayer = skinPhoto(skin.photoIndex)?.let { bitmap ->
+            android.graphics.drawable.BitmapDrawable(resources, bitmap).apply {
+                gravity = Gravity.FILL
+                alpha = 175
+            }
+        }
         playerPanelBackground = GradientDrawable(GradientDrawable.Orientation.TL_BR,
             intArrayOf(skin.panelTop, skin.panelBottom, skin.background)).apply {
             cornerRadius = dp(30).toFloat()
             setStroke(dp(1), skin.border)
+            alpha = 195
         }
-        playerPanel.background = playerPanelBackground
+        playerPanel.background = if (photoLayer != null) {
+            android.graphics.drawable.LayerDrawable(arrayOf(photoLayer, playerPanelBackground))
+        } else playerPanelBackground
         appTitle.setTextColor(skin.accent)
         status.setTextColor(skin.muted)
         nowPlaying.setTextColor(skin.accent)
@@ -2692,6 +2770,8 @@ class MainActivity : AppCompatActivity() {
         auroraVisualizer.setThemeColors(skin.accent, skin.secondary)
         styleSkinTree(mainPage, skin)
         styleSkinTree(resultsPage, skin)
+        navigationDrawer?.let { styleSkinTree(it, skin) }
+        radioDrawer?.let { styleSkinTree(it, skin) }
         playPauseButton.background = circleButtonBackground(skin.accent)
         playPauseButton.setTextColor(skin.background)
     }
