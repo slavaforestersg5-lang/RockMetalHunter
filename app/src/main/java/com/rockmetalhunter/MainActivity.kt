@@ -1667,14 +1667,6 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
-        super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == STEM_SEPARATION_REQUEST) {
-            if (resumePlaybackAfterStem) controller?.play()
-            resumePlaybackAfterStem = false
-        }
-    }
-
     private fun showSleepTimerDialog() {
         val choices = arrayOf("15 хвилин", "30 хвилин", "45 хвилин", "60 хвилин", "90 хвилин")
         val minutes = intArrayOf(15, 30, 45, 60, 90)
@@ -2222,6 +2214,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == STEM_SEPARATION_REQUEST) {
+            if (resumePlaybackAfterStem) controller?.play()
+            resumePlaybackAfterStem = false
+            return
+        }
         if (requestCode != AUDIO_PICK_REQUEST || resultCode != RESULT_OK || data == null) return
         val uris = LinkedHashSet<Uri>()
         data.data?.let { uris.add(it) }
