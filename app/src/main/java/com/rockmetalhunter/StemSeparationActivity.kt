@@ -364,10 +364,10 @@ class StemSeparationActivity : AppCompatActivity() {
         var copied = 0
         files.forEach { source ->
             val target = parent.findFile(source.name) ?: parent.createFile("audio/wav", source.name)
-                ?: throw IOException("Не удалось создать \${source.name}")
+                ?: throw IOException("Не удалось создать ${source.name}")
             contentResolver.openOutputStream(target.uri, "w")?.use { output ->
                 source.inputStream().buffered().use { input -> input.copyTo(output) }
-            } ?: throw IOException("Не удалось записать \${source.name}")
+            } ?: throw IOException("Не удалось записать ${source.name}")
             copied++
         }
         Toast.makeText(this, "Скопировано дорожек: $copied", Toast.LENGTH_LONG).show()
@@ -389,7 +389,7 @@ class StemSeparationActivity : AppCompatActivity() {
         val format = pendingExportFormat
         val bitrate = pendingAacBitrate
         worker.execute {
-            val temp = File(cacheDir, "stem_export_\${System.currentTimeMillis()}.m4a")
+            val temp = File(cacheDir, "stem_export_${System.currentTimeMillis()}.m4a")
             try {
                 if (format == "aac") {
                     encodeWavToAac(source, temp, bitrate)
@@ -405,7 +405,7 @@ class StemSeparationActivity : AppCompatActivity() {
                     Toast.makeText(this, if (format == "aac") "Сохранено в M4A (AAC)." else "WAV сохранён без повторного сжатия.", Toast.LENGTH_LONG).show()
                 }
             } catch (e: Exception) {
-                handler.post { Toast.makeText(this, "Ошибка сохранения: \${e.message ?: "неизвестная ошибка"}", Toast.LENGTH_LONG).show() }
+                handler.post { Toast.makeText(this, "Ошибка сохранения: ${e.message ?: "неизвестная ошибка"}", Toast.LENGTH_LONG).show() }
             } finally {
                 temp.delete()
                 pendingExportFile = null
