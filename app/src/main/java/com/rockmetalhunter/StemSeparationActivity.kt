@@ -35,6 +35,7 @@ class StemSeparationActivity : AppCompatActivity() {
     private val players = ArrayList<ExoPlayer>()
     private val levels = IntArray(6) { 100 }
     private var sourceUri: Uri? = null
+    private var nativeEngineTouched = false
     private var sourceName = "Аудиофайл"
     private var status: TextView? = null
     private var fileLabel: TextView? = null
@@ -195,6 +196,7 @@ class StemSeparationActivity : AppCompatActivity() {
                     setProgress(0.02f + it * 0.18f, "Загрузка модели: " + (it * 100).toInt() + "%")
                 }
                 setProgress(0.22f, "Загрузка нейросети…")
+                nativeEngineTouched = true
                 NativeEngine.loadModel(model.absolutePath)
                 val engineInfo = NativeEngine.computeInfo(true)
                 val safeName = sourceName.substringBeforeLast('.').replace(Regex("[^A-Za-z0-9А-Яа-я_-]"), "_").take(36)
@@ -369,7 +371,7 @@ class StemSeparationActivity : AppCompatActivity() {
     override fun onResume() { super.onResume(); handler.removeCallbacks(ticker); handler.post(ticker) }
     override fun onPause() { pausePlayers(); handler.removeCallbacks(ticker); super.onPause() }
     override fun onDestroy() {
-        try { NativeEngine.cancel() } catch (_: Exception) { }
+        if (nativeEngineTouched) try { NativeEngine.cancel() } catch (_: Throwable) { }
         releasePlayers(); worker.shutdownNow(); handler.removeCallbacksAndMessages(null); super.onDestroy()
     }
 }
