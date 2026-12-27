@@ -531,22 +531,28 @@ class MainActivity : AppCompatActivity() {
             text = "←"
             textSize = 25f
             isAllCaps = false
-            minWidth = dp(48)
-            minHeight = dp(44)
+            minWidth = 0
+            minHeight = 0
+            gravity = Gravity.CENTER
+            includeFontPadding = false
             setPadding(0, 0, 0, 0)
             contentDescription = "Назад до плеєра"
             setOnClickListener {
                 horizontalPages.smoothScrollTo(0, 0)
             }
         }
-        resultsHeader.addView(backButton, LinearLayout.LayoutParams(dp(52), dp(44)))
+        resultsHeader.addView(backButton, LinearLayout.LayoutParams(dp(48), dp(44)).apply {
+            marginEnd = dp(10)
+        })
         val resultsHeading = TextView(this).apply {
             text = "ЗНАЙДЕНІ ТРЕКИ"
             textSize = 21f
+            gravity = Gravity.CENTER
+            includeFontPadding = false
             setTextColor(0xFF83E9F2.toInt())
-            setPadding(4, 8, 4, 14)
+            setPadding(0, 0, 0, 0)
         }
-        resultsHeader.addView(resultsHeading, LinearLayout.LayoutParams(0, -2, 1f))
+        resultsHeader.addView(resultsHeading, LinearLayout.LayoutParams(0, dp(44), 1f))
         val sourcesSettingsButton = Button(this).apply {
             text = "⚙"
             textSize = 20f
