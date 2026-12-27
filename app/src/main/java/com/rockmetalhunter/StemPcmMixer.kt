@@ -185,9 +185,9 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
                 }
                 var written = 0
                 while (written < sampleCount && playing && !released) {
-                    val n = audioTrack.write(output, written, sampleCount - written, AudioTrack.WRITE_BLOCKING)
+                    val n = audioTrack.write(output, written, sampleCount - written, AudioTrack.WRITE_NON_BLOCKING)
                     if (n < 0) throw IOException("Ошибка аудиовыхода: $n")
-                    if (n == 0) break
+                    if (n == 0) { Thread.sleep(2); continue }
                     written += n
                 }
             }
