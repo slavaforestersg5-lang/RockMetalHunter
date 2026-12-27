@@ -284,8 +284,9 @@ class StemSeparationActivity : AppCompatActivity() {
             if (track < 0 || fmt == null) throw IOException("Аудиодорожка не найдена.")
             extractor.selectTrack(track)
             val duration = if (fmt.containsKey(MediaFormat.KEY_DURATION)) fmt.getLong(MediaFormat.KEY_DURATION) else 0L
-            decoder = MediaCodec.createDecoderByType(fmt.getString(MediaFormat.KEY_MIME)!!)
-            decoder.configure(fmt, null, null, 0); decoder.start()
+            val activeDecoder = MediaCodec.createDecoderByType(fmt.getString(MediaFormat.KEY_MIME)!!)
+            decoder = activeDecoder
+            activeDecoder.configure(fmt, null, null, 0); activeDecoder.start()
             var rate = fmt.getInteger(MediaFormat.KEY_SAMPLE_RATE)
             var channels = fmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
             var encoding = AudioFormat.ENCODING_PCM_16BIT
@@ -293,27 +294,27 @@ class StemSeparationActivity : AppCompatActivity() {
             val info = MediaCodec.BufferInfo()
             while (!outputDone) {
                 if (!inputDone) {
-                    val ix = decoder.dequeueInputBuffer(10000)
+                    val ix = activeDecoder.dequeueInputBuffer(10000)
                     if (ix >= 0) {
-                        val ib = decoder.getInputBuffer(ix) ?: throw IOException("Нет входного буфера.")
+                        val ib = activeDecoder.getInputBuffer(ix) ?: throw IOException("Нет входного буфера.")
                         ib.clear()
                         val size = extractor.readSampleData(ib, 0)
-                        if (size < 0) { decoder.queueInputBuffer(ix, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM); inputDone = true }
+                        if (size < 0) { activeDecoder.queueInputBuffer(ix, 0, 0, 0, MediaCodec.BUFFER_FLAG_END_OF_STREAM); inputDone = true }
                         else {
                             val time = extractor.sampleTime
-                            decoder.queueInputBuffer(ix, 0, size, time, 0); extractor.advance()
+                            activeDecoder.queueInputBuffer(ix, 0, size, time, 0); extractor.advance()
                             if (duration > 0) onProgress((time.toFloat() / duration).coerceIn(0f, 1f))
                         }
                     }
                 }
-                val ox = decoder.dequeueOutputBuffer(info, 10000)
+                val ox = activeDecoder.dequeueOutputBuffer(info, 10000)
                 if (ox == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
-                    val f = decoder.outputFormat
+                    val f = activeDecoder.outputFormat
                     rate = f.getInteger(MediaFormat.KEY_SAMPLE_RATE); channels = f.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
                     encoding = if (f.containsKey(MediaFormat.KEY_PCM_ENCODING)) f.getInteger(MediaFormat.KEY_PCM_ENCODING) else AudioFormat.ENCODING_PCM_16BIT
                 } else if (ox >= 0) {
                     if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
-                        val data = decoder.getOutputBuffer(ox) ?: throw IOException("Пустой PCM буфер.")
+                        val data = activeDecoder.getOutputBuffer(ox) ?: throw IOException("Пустой PCM буфер.")
                         val pcm = data.duplicate().order(ByteOrder.LITTLE_ENDIAN)
                         pcm.position(info.offset); pcm.limit(info.offset + info.size)
                         when (encoding) {
@@ -323,7 +324,7 @@ class StemSeparationActivity : AppCompatActivity() {
                             else -> throw IOException("PCM формат не поддерживается: " + encoding)
                         }
                     }
-                    decoder.releaseOutputBuffer(ox, false)
+                    activeDecoder.releaseOutputBuffer(ox, false)
                     if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
                 }
             }
