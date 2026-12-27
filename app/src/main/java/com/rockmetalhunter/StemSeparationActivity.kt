@@ -116,12 +116,12 @@ class StemSeparationActivity : AppCompatActivity() {
         val content = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         content.addView(section("ШВИДКІ РЕЖИМИ"))
         val modes1 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        modes1.addView(makeButton("Лише вокал") { setMode(3) }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
-        modes1.addView(makeButton("Лише ударні") { setMode(0) }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4) })
+        modes1.addView(makeButton("Лише вокал") { setMode(3) }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(7) })
+        modes1.addView(makeButton("Лише гітара") { setMode(4) }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(7) })
         content.addView(modes1)
         val modes2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        modes2.addView(makeButton("Лише бас-гітара") { setMode(1) }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
-        modes2.addView(makeButton("Без вокалу") { setInstrumental() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4) })
+        modes2.addView(makeButton("Лише ударні") { setMode(0) }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { rightMargin = dp(7); topMargin = dp(9) })
+        modes2.addView(makeButton("Без вокалу") { setInstrumental() }, LinearLayout.LayoutParams(0, dp(44), 1f).apply { leftMargin = dp(7); topMargin = dp(9) })
         content.addView(modes2)
         content.addView(section("ГУЧНІСТЬ ДОРІЖОК"))
         LABELS.forEachIndexed { index, labelText ->
@@ -175,7 +175,19 @@ class StemSeparationActivity : AppCompatActivity() {
         background = android.graphics.drawable.GradientDrawable().apply {
             cornerRadius = dp(12).toFloat(); setColor(0xFF142638.toInt()); setStroke(dp(1), 0xFF397C8F.toInt())
         }
-        setOnClickListener { action() }
+        isHapticFeedbackEnabled = true
+        setOnClickListener {
+            performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+            animate().cancel()
+            scaleX = 1f
+            scaleY = 1f
+            alpha = 1f
+            animate().scaleX(0.96f).scaleY(0.96f).alpha(0.82f).setDuration(75L)
+                .withEndAction {
+                    animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(115L).start()
+                }.start()
+            action()
+        }
     }
 
     private fun chooseAudio() {
