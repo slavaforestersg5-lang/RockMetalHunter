@@ -7,8 +7,6 @@ import java.io.Closeable
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
@@ -130,6 +128,8 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
     private fun mixLoop() {
         val input = Array(6) { ByteArray(chunkFrames * channels * 2) }
         val output = ShortArray(chunkFrames * channels)
+        var limiterGain = 1f
+        val limiterRelease = exp(-1f / (sampleRate * 0.08f))
         try {
             while (!released) {
                 val shouldContinue = synchronized(lock) {
@@ -143,6 +143,7 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
                             audioTrack.flush()
                             wavs.forEach { it.file.seek(it.dataOffset + seek * channels * 2L) }
                             baseFrame = seek
+                            limiterGain = 1f
                             requestedSeek = null
                             if (playing) audioTrack.play()
                         } else if (playing && audioTrack.playState != AudioTrack.PLAYSTATE_PLAYING) {
@@ -175,22 +176,35 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
                 for (i in wavs.indices) wavs[i].file.readFully(input[i], 0, byteCount)
                 val levels = synchronized(lock) { volumes.copyOf() }
                 val sampleCount = count * channels
-                for (s in 0 until sampleCount) {
-                    var mixed = 0f
+                // Stereo-linked peak limiting avoids changing the left/right balance.
+                // A fast attack catches peaks; a smooth 80 ms release avoids audible pumping.
+                for (frameIndex in 0 until count) {
+                    var left = 0f
+                    var right = 0f
+                    val sampleOffset = frameIndex * channels
                     for (stem in 0 until 6) {
-                        val offset = s * 2
-                        val sample = ((input[stem][offset].toInt() and 0xff) or
-                            (input[stem][offset + 1].toInt() shl 8)).toShort().toInt()
-                        mixed += sample * (1f / 32768f) * levels[stem]
+                        val byteOffset = sampleOffset * 2
+                        val leftSample = ((input[stem][byteOffset].toInt() and 0xff) or
+                            (input[stem][byteOffset + 1].toInt() shl 8)).toShort().toInt()
+                        val rightSample = ((input[stem][byteOffset + 2].toInt() and 0xff) or
+                            (input[stem][byteOffset + 3].toInt() shl 8)).toShort().toInt()
+                        left += leftSample * (1f / 32768f) * levels[stem]
+                        right += rightSample * (1f / 32768f) * levels[stem]
                     }
-                    val magnitude = kotlin.math.abs(mixed)
-                    val limited = if (magnitude <= 0.85f) magnitude else
-                        0.85f + 0.15f * (1f - exp(-((magnitude - 0.85f) / 0.15f)))
-                    output[s] = ((if (mixed < 0f) -limited else limited).coerceIn(-1f, 0.9999695f) * 32768f).toInt().toShort()
+                    val peak = max(kotlin.math.abs(left), kotlin.math.abs(right))
+                    val targetGain = if (peak > 0.98f) 0.98f / peak else 1f
+                    limiterGain = if (targetGain < limiterGain) targetGain
+                        else 1f - (1f - limiterGain) * limiterRelease
+                    val outLeft = (left * limiterGain).coerceIn(-1f, 0.9999695f)
+                    val outRight = (right * limiterGain).coerceIn(-1f, 0.9999695f)
+                    output[sampleOffset] = (outLeft * 32768f).toInt().toShort()
+                    output[sampleOffset + 1] = (outRight * 32768f).toInt().toShort()
                 }
                 var written = 0
-                while (written < sampleCount && playing && !released) {
-                    val n = audioTrack.write(output, written, sampleCount - written, AudioTrack.WRITE_NON_BLOCKING)
+                // Blocking writes finish the current short PCM block instead of dropping
+                // its unwritten tail when pause() is pressed between source reads and writes.
+                while (written < sampleCount && !released) {
+                    val n = audioTrack.write(output, written, sampleCount - written, AudioTrack.WRITE_BLOCKING)
                     if (n < 0) throw IOException("Ошибка аудиовыхода: $n")
                     if (n == 0) { Thread.sleep(2); continue }
                     written += n
