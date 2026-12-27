@@ -104,10 +104,10 @@ class StemSeparationActivity : AppCompatActivity() {
             max = 1000; progressTintList = android.content.res.ColorStateList.valueOf(0xFF20D5E8.toInt())
         }
         root.addView(progress, LinearLayout.LayoutParams(-1, dp(7)).apply { topMargin = dp(10) })
-        progressLabel = TextView(this).apply { text = "Ожидание"; textSize = 11f; setTextColor(0xFF9CB9CA.toInt()) }
+        progressLabel = TextView(this).apply { text = "Очікування"; textSize = 11f; setTextColor(0xFF9CB9CA.toInt()) }
         root.addView(progressLabel)
         status = TextView(this).apply {
-            text = "Модель около 55 МБ загружается один раз. После этого обработка работает офлайн."
+            text = "Модель розміром близько 55 МБ завантажується один раз. Після цього обробка працює офлайн."
             textSize = 11f; setTextColor(0xFF83E9F2.toInt()); setPadding(0, dp(5), 0, dp(8))
         }
         root.addView(status)
@@ -121,7 +121,7 @@ class StemSeparationActivity : AppCompatActivity() {
         content.addView(modes1)
         val modes2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         modes2.addView(makeButton("Лише бас-гітара") { setMode(1) }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(6); topMargin = dp(3); bottomMargin = dp(3) })
-        modes2.addView(makeButton("Без вокала") { setInstrumental() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(6); topMargin = dp(3); bottomMargin = dp(3) })
+        modes2.addView(makeButton("Без вокалу") { setInstrumental() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(6); topMargin = dp(3); bottomMargin = dp(3) })
         content.addView(modes2)
         content.addView(section("ГУЧНІСТЬ ДОРІЖОК"))
         LABELS.forEachIndexed { index, labelText ->
@@ -199,7 +199,7 @@ class StemSeparationActivity : AppCompatActivity() {
                 contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
                 copySessionToTree(tree)
             } catch (e: Exception) {
-                Toast.makeText(this, "Не удалось открыть выбранную папку: ${e.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "Не вдалося відкрити вибрану папку: ${e.message}", Toast.LENGTH_LONG).show()
             }
             return
         }
@@ -256,9 +256,9 @@ class StemSeparationActivity : AppCompatActivity() {
                     try {
                         createPlayers(output)
                         setProgress(1f, "Готово • " + engineInfo)
-                        status?.text = "Шесть дорожек готовы. Общий PCM-микшер синхронизирует их воспроизведение."
+                        status?.text = "Усі шість доріжок готові. Спільний PCM-мікшер синхронізує їхнє відтворення."
                     } catch (e: Exception) {
-                        status?.text = "Дорожки сохранены, но микшер не запустился: " + (e.message ?: "ошибка")
+                        status?.text = "Доріжки збережено, але мікшер не запустився: " + (e.message ?: "помилка")
                     }
                     startButton?.isEnabled = true
                 }
@@ -370,18 +370,18 @@ class StemSeparationActivity : AppCompatActivity() {
 
     private fun copySessionToTree(treeUri: Uri) {
         val session = (pendingFolderExportDir ?: lastOutputDir)?.takeIf { it.exists() }
-            ?: throw IOException("Нет готовой папки с результатами.")
+            ?: throw IOException("Немає готової папки з результатами.")
         val files = session.listFiles()?.filter { it.isFile && it.extension.equals("wav", true) } ?: emptyList()
-        if (files.isEmpty()) throw IOException("В папке нет WAV-дорожек.")
+        if (files.isEmpty()) throw IOException("У папці немає WAV-доріжок.")
         val parent = androidx.documentfile.provider.DocumentFile.fromTreeUri(this, treeUri)
             ?: throw IOException("Не вдалося отримати доступ до папки.")
         var copied = 0
         files.forEach { source ->
             val target = parent.findFile(source.name) ?: parent.createFile("audio/wav", source.name)
-                ?: throw IOException("Не удалось создать ${source.name}")
+                ?: throw IOException("Не вдалося створити ${source.name}")
             contentResolver.openOutputStream(target.uri, "w")?.use { output ->
                 source.inputStream().buffered().use { input -> input.copyTo(output) }
-            } ?: throw IOException("Не удалось записать ${source.name}")
+            } ?: throw IOException("Не вдалося записати ${source.name}")
             copied++
         }
         Toast.makeText(this, "Скопійовано доріжок: $copied", Toast.LENGTH_LONG).show()
@@ -420,7 +420,7 @@ class StemSeparationActivity : AppCompatActivity() {
                     Toast.makeText(this, if (format == "aac") "Збережено у форматі M4A (AAC)." else "WAV збережено без повторного стиснення.", Toast.LENGTH_LONG).show()
                 }
             } catch (e: Exception) {
-                handler.post { Toast.makeText(this, "Помилка збереження: ${e.message ?: "неизвестная ошибка"}", Toast.LENGTH_LONG).show() }
+                handler.post { Toast.makeText(this, "Помилка збереження: ${e.message ?: "неизвестная помилка"}", Toast.LENGTH_LONG).show() }
             } finally {
                 temp.delete()
                 pendingExportFile = null
@@ -463,7 +463,7 @@ class StemSeparationActivity : AppCompatActivity() {
                 if (!inputDone) {
                     val ix = encoder.dequeueInputBuffer(10_000)
                     if (ix >= 0) {
-                        val buffer = encoder.getInputBuffer(ix) ?: throw IOException("Нет входного буфера AAC.")
+                        val buffer = encoder.getInputBuffer(ix) ?: throw IOException("Немає вхідного буфера AAC.")
                         buffer.clear()
                         val count = input.read(pcm, 0, minOf(buffer.remaining(), pcm.size))
                         if (count <= 0) {
@@ -481,15 +481,15 @@ class StemSeparationActivity : AppCompatActivity() {
                 val ox = encoder.dequeueOutputBuffer(info, 10_000)
                 when {
                     ox == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        if (muxerStarted) throw IOException("Неожиданно изменился формат AAC.")
+                        if (muxerStarted) throw IOException("Неочікувано змінився формат AAC.")
                         track = muxer.addTrack(encoder.outputFormat)
                         muxer.start()
                         muxerStarted = true
                     }
                     ox >= 0 -> {
-                        val encoded = encoder.getOutputBuffer(ox) ?: throw IOException("Пустой AAC буфер.")
+                        val encoded = encoder.getOutputBuffer(ox) ?: throw IOException("Порожній AAC-буфер.")
                         if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
-                            if (!muxerStarted) throw IOException("AAC muxer не готов.")
+                            if (!muxerStarted) throw IOException("AAC-muxer не готовий.")
                             encoded.position(info.offset)
                             encoded.limit(info.offset + info.size)
                             muxer.writeSampleData(track, encoded, info)
