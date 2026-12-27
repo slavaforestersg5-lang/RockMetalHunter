@@ -26,7 +26,8 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
 
     private val wavs: List<Wav>
     private val lock = Object()
-    private val volumes = FloatArray(6) { 1f }
+    private val targetVolumes = FloatArray(6) { 1f }
+    private val currentVolumes = FloatArray(6) { 1f }
     private val sampleRate: Int
     private val channels: Int
     private val totalFrames: Long
@@ -97,7 +98,7 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
 
     fun setVolume(index: Int, value: Int) {
         if (index !in 0..5) return
-        synchronized(lock) { volumes[index] = value.coerceIn(0, 100) / 100f }
+        synchronized(lock) { targetVolumes[index] = value.coerceIn(0, 100) / 100f }
     }
 
     fun play() {
@@ -173,20 +174,29 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
                 }
                 val byteCount = count * channels * 2
                 for (i in wavs.indices) wavs[i].file.readFully(input[i], 0, byteCount)
-                val levels = synchronized(lock) { volumes.copyOf() }
-                val sampleCount = count * channels
-                for (s in 0 until sampleCount) {
-                    var mixed = 0f
+                val targets = synchronized(lock) { targetVolumes.copyOf() }
+                val rampAlpha = 1f - exp(-1f / (sampleRate * 0.020f)) // 20 ms gain smoothing
+                for (frameIndex in 0 until count) {
                     for (stem in 0 until 6) {
-                        val offset = s * 2
-                        val sample = ((input[stem][offset].toInt() and 0xff) or
-                            (input[stem][offset + 1].toInt() shl 8)).toShort().toInt()
-                        mixed += sample * (1f / 32768f) * levels[stem]
+                        currentVolumes[stem] += (targets[stem] - currentVolumes[stem]) * rampAlpha
                     }
-                    val magnitude = kotlin.math.abs(mixed)
-                    val limited = if (magnitude <= 0.85f) magnitude else
-                        0.85f + 0.15f * (1f - exp(-((magnitude - 0.85f) / 0.15f)))
-                    output[s] = ((if (mixed < 0f) -limited else limited).coerceIn(-1f, 0.9999695f) * 32768f).toInt().toShort()
+                    for (channel in 0 until channels) {
+                        val sampleIndex = frameIndex * channels + channel
+                        val byteOffset = sampleIndex * 2
+                        var mixed = 0f
+                        for (stem in 0 until 6) {
+                            val sample = ((input[stem][byteOffset].toInt() and 0xff) or
+                                (input[stem][byteOffset + 1].toInt() shl 8)).toShort().toInt()
+                            mixed += sample * (1f / 32768f) * currentVolumes[stem]
+                        }
+                        // Fixed headroom prevents the safety limiter from pumping as stems are toggled.
+                        val gained = mixed * 0.85f
+                        val magnitude = kotlin.math.abs(gained)
+                        val limited = if (magnitude <= 0.92f) magnitude else
+                            0.92f + 0.08f * (1f - exp(-((magnitude - 0.92f) / 0.08f)))
+                        output[sampleIndex] = ((if (gained < 0f) -limited else limited)
+                            .coerceIn(-1f, 0.9999695f) * 32768f).toInt().toShort()
+                    }
                 }
                 var written = 0
                 while (written < sampleCount && playing && !released) {
