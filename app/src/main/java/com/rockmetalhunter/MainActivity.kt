@@ -2621,8 +2621,10 @@ class MainActivity : AppCompatActivity() {
     private fun skinPhoto(index: Int): android.graphics.Bitmap? {
         if (index !in 0..4) return null
         skinPhotoCache[index]?.let { return it }
-        val sheet = skinPhotoSheet ?: BitmapFactory.decodeResource(resources, R.drawable.skin_photos)?.also {
-            skinPhotoSheet = it
+        val sheet = skinPhotoSheet ?: run {
+            val encoded = getString(R.string.skin_photos)
+            val bytes = android.util.Base64.decode(encoded, android.util.Base64.DEFAULT)
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.also { skinPhotoSheet = it }
         } ?: return null
         val panelWidth = sheet.width / 5
         val left = index * panelWidth
