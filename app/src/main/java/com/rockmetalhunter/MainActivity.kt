@@ -1675,12 +1675,16 @@ class MainActivity : AppCompatActivity() {
     private data class EqPreset(val name: String, val levels: IntArray, val custom: Boolean = false)
 
     private fun builtInEqPresets(): List<EqPreset> = listOf(
-        EqPreset("Рок", intArrayOf(500, 300, 0, 300, 500)),
-        EqPreset("Метал", intArrayOf(700, 400, -100, 400, 700)),
-        EqPreset("Баси", intArrayOf(1000, 500, 0, 0, -200)),
-        EqPreset("Вокал", intArrayOf(-200, 0, 400, 500, 200)),
-        EqPreset("Високі частоти", intArrayOf(-200, 0, 200, 500, 700)),
-        EqPreset("Рівний звук", intArrayOf(0, 0, 0, 0, 0))
+        EqPreset("Рок", intArrayOf(500, 400, 100, -100, 300, 500, 600)),
+        EqPreset("Метал", intArrayOf(700, 500, 100, -200, 400, 700, 800)),
+        EqPreset("Баси", intArrayOf(1000, 800, 400, 100, -100, -200, -300)),
+        EqPreset("Вокал", intArrayOf(-300, -100, 100, 500, 600, 400, 100)),
+        EqPreset("Високі частоти", intArrayOf(-300, -100, 100, 300, 500, 700, 900)),
+        EqPreset("Рівний звук", intArrayOf(0, 0, 0, 0, 0, 0, 0)),
+        EqPreset("Classic Rock", intArrayOf(500, 300, -100, -100, 200, 400, 500)),
+        EqPreset("Thrash Metal", intArrayOf(800, 500, -200, -300, 400, 700, 600)),
+        EqPreset("Death Metal", intArrayOf(900, 600, -300, -200, 500, 800, 700)),
+        EqPreset("Power Metal", intArrayOf(600, 400, 100, 200, 500, 600, 700))
     )
 
     private fun loadCustomEqPresets(): List<EqPreset> {
@@ -1689,8 +1693,14 @@ class MainActivity : AppCompatActivity() {
             (0 until array.length()).mapNotNull { index ->
                 val item = array.optJSONObject(index) ?: return@mapNotNull null
                 val values = item.optJSONArray("levels") ?: return@mapNotNull null
-                if (values.length() != 5) return@mapNotNull null
-                EqPreset(item.optString("name", "Мій пресет"), IntArray(5) { values.optInt(it) }, true)
+                val count = values.length()
+                if (count != 5 && count != 7) return@mapNotNull null
+                val oldLevels = IntArray(count) { values.optInt(it) }
+                val expanded = if (count == 7) oldLevels else intArrayOf(
+                    oldLevels[0], oldLevels[1], oldLevels[1],
+                    oldLevels[2], oldLevels[3], oldLevels[3], oldLevels[4]
+                )
+                EqPreset(item.optString("name", "Мій пресет"), expanded, true)
             }
         } catch (_: Exception) { emptyList() }
     }
@@ -1713,7 +1723,7 @@ class MainActivity : AppCompatActivity() {
         }
         layout.addView(TextView(this).apply { text = "ГОТОВІ ТА ЗБЕРЕЖЕНІ ПРЕСЕТИ"; textSize = 11f; setTextColor(0xFFFF8057.toInt()) })
         layout.addView(presetPicker)
-        val names = listOf("Низькі частоти", "Нижня середина", "Середні частоти", "Верхня середина", "Високі частоти")
+        val names = listOf("60 Гц · Саббас", "150 Гц · Бас", "400 Гц · Нижня середина", "1 кГц · Середина", "2,4 кГц · Присутність", "6 кГц · Верхня середина", "15 кГц · Високі")
         val sliders = ArrayList<SeekBar>()
         names.forEachIndexed { index, name ->
             val label = TextView(this).apply { text = "$name: 0 dB"; textSize = 12f; setTextColor(0xFFE0E0E0.toInt()) }
@@ -1755,7 +1765,7 @@ class MainActivity : AppCompatActivity() {
                 AlertDialog.Builder(this@MainActivity).setTitle("Зберегти налаштування").setView(nameInput)
                     .setPositiveButton("ЗБЕРЕГТИ") { _, _ ->
                         val name = nameInput.text.toString().trim().ifBlank { "Мій пресет ${loadCustomEqPresets().size + 1}" }
-                        val levels = IntArray(5) { (sliders[it].progress - 15) * 100 }
+                        val levels = IntArray(7) { (sliders[it].progress - 15) * 100 }
                         val customs = loadCustomEqPresets().toMutableList()
                         val existing = customs.indexOfFirst { it.name.equals(name, ignoreCase = true) }
                         val preset = EqPreset(name, levels, true)
