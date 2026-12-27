@@ -198,6 +198,7 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
                             .coerceIn(-1f, 0.9999695f) * 32768f).toInt().toShort()
                     }
                 }
+                val sampleCount = count * channels
                 var written = 0
                 while (written < sampleCount && playing && !released) {
                     val n = audioTrack.write(output, written, sampleCount - written, AudioTrack.WRITE_NON_BLOCKING)
