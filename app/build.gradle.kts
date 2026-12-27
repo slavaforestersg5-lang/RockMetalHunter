@@ -11,8 +11,8 @@ android {
         applicationId = "com.rockmetalhunter"
         minSdk = 26
         targetSdk = 35
-        versionCode = 46
-        versionName = "1.6.1"
+        versionCode = 47
+        versionName = "1.6.2"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
