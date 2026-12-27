@@ -529,13 +529,16 @@ class MainActivity : AppCompatActivity() {
         }
         val backButton = Button(this).apply {
             text = "←"
-            textSize = 25f
+            textSize = 26f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
             isAllCaps = false
             minWidth = 0
             minHeight = 0
             gravity = Gravity.CENTER
+            textAlignment = View.TEXT_ALIGNMENT_CENTER
             includeFontPadding = false
             setPadding(0, 0, 0, 0)
+            stateListAnimator = null
             contentDescription = "Назад до плеєра"
             setOnClickListener {
                 horizontalPages.smoothScrollTo(0, 0)
@@ -564,7 +567,9 @@ class MainActivity : AppCompatActivity() {
         resultsHeader.addView(sourcesSettingsButton, LinearLayout.LayoutParams(dp(44), dp(44)))
         resultsPage.addView(resultsHeader)
         results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        resultsPage.addView(results, LinearLayout.LayoutParams(-1, -2))
+        resultsPage.addView(results, LinearLayout.LayoutParams(-1, -2).apply {
+            topMargin = dp(4)
+        })
         val note = TextView(this).apply {
             text = "Пошук повних аудіотреків: Audius, Jamendo та Internet Archive. Apple 30-секундні прев’ю не додаються до цього списку."
             setTextColor(0xFFAAAAAA.toInt()); textSize = 12f; setPadding(0, 12, 0, 12)
