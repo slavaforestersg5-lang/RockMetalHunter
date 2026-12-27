@@ -119,6 +119,8 @@ class MainActivity : AppCompatActivity() {
     private val history = LinkedHashMap<String, Track>()
     private val localLibrary = LinkedHashMap<String, Track>()
     private val AUDIO_PICK_REQUEST = 4102
+    private val STEM_SEPARATION_REQUEST = 4103
+    private var resumePlaybackAfterStem = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -649,6 +651,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { openRadioDrawer() }
         }, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(8) })
         addDrawerItem("♫  Еквалайзер") { showEqualizerDialog() }
+        addDrawerItem("🎚  Розділення треків") { openStemSeparation() }
         addDrawerItem("◷  Таймер сну") { showSleepTimerDialog() }
         addDrawerItem("♫  Моя музика") { showLocalLibrary() }
         addDrawerItem("⚙  Оформлення плеєра") { showSkinPicker() }
@@ -1645,6 +1648,31 @@ class MainActivity : AppCompatActivity() {
             putExtra("band", band); putExtra("level", level); putExtra("preset", preset)
         }
         try { startService(intent) } catch (e: Exception) { status.text = "Помилка еквалайзера" }
+    }
+
+    private fun openStemSeparation() {
+        val activePlayer = controller
+        resumePlaybackAfterStem = activePlayer?.isPlaying == true
+        try {
+            activePlayer?.pause()
+            startActivityForResult(
+                android.content.Intent(this, StemSeparationActivity::class.java),
+                STEM_SEPARATION_REQUEST
+            )
+            closeNavigationDrawer()
+        } catch (_: Exception) {
+            if (resumePlaybackAfterStem) activePlayer?.play()
+            resumePlaybackAfterStem = false
+            Toast.makeText(this, "Не вдалося відкрити розділення треків", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == STEM_SEPARATION_REQUEST) {
+            if (resumePlaybackAfterStem) controller?.play()
+            resumePlaybackAfterStem = false
+        }
     }
 
     private fun showSleepTimerDialog() {
