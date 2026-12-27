@@ -10,6 +10,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import kotlin.math.roundToInt
 
 class MusicService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
@@ -48,17 +49,19 @@ class MusicService : MediaSessionService() {
                     val eq = getOrCreateEqualizer()
                     val preset = intent.getIntExtra("preset", 0)
                     val levels = when (preset) {
-                        0 -> intArrayOf(500, 300, 0, 300, 500)
-                        1 -> intArrayOf(700, 400, -100, 400, 700)
-                        2 -> intArrayOf(1000, 500, 0, 0, -200)
-                        3 -> intArrayOf(-200, 0, 400, 500, 200)
-                        4 -> intArrayOf(-200, 0, 200, 500, 700)
-                        else -> intArrayOf(0, 0, 0, 0, 0)
+                        0 -> intArrayOf(500, 400, 100, -100, 300, 500, 600)
+                        1 -> intArrayOf(700, 500, 100, -200, 400, 700, 800)
+                        2 -> intArrayOf(1000, 800, 400, 100, -100, -200, -300)
+                        3 -> intArrayOf(-300, -100, 100, 500, 600, 400, 100)
+                        4 -> intArrayOf(-300, -100, 100, 300, 500, 700, 900)
+                        5 -> intArrayOf(0, 0, 0, 0, 0, 0, 0)
+                        6 -> intArrayOf(500, 300, -100, -100, 200, 400, 500)
+                        7 -> intArrayOf(800, 500, -200, -300, 400, 700, 600)
+                        8 -> intArrayOf(900, 600, -300, -200, 500, 800, 700)
+                        else -> intArrayOf(600, 400, 100, 200, 500, 600, 700)
                     }
                     if (eq != null) {
-                        for (i in 0 until minOf(eq.numberOfBands.toInt(), levels.size)) {
-                            setBandLevelSafely(eq, i, levels[i])
-                        }
+                        applySevenBandLevels(eq, levels)
                         eq.enabled = true
                     }
                 }
@@ -66,8 +69,10 @@ class MusicService : MediaSessionService() {
                     val eq = getOrCreateEqualizer()
                     val band = intent.getIntExtra("band", -1)
                     val level = intent.getIntExtra("level", 0)
-                    if (eq != null && band >= 0 && band < eq.numberOfBands) {
-                        setBandLevelSafely(eq, band, level)
+                    if (eq != null && band in 0..6) {
+                        val effectBand = ((band * (eq.numberOfBands.toInt() - 1)) / 6f).roundToInt()
+                            .coerceIn(0, eq.numberOfBands.toInt() - 1)
+                        setBandLevelSafely(eq, effectBand, level)
                         eq.enabled = true
                     }
                 }
@@ -75,7 +80,7 @@ class MusicService : MediaSessionService() {
                     val eq = getOrCreateEqualizer()
                     val levels = intent.getIntArrayExtra("levels")
                     if (eq != null && levels != null) {
-                        for (i in 0 until minOf(eq.numberOfBands.toInt(), levels.size)) setBandLevelSafely(eq, i, levels[i])
+                        applySevenBandLevels(eq, levels)
                         eq.enabled = true
                     }
                 }
@@ -107,6 +112,22 @@ class MusicService : MediaSessionService() {
             equalizer = Equalizer(0, sessionId)
         }
         return equalizer
+    }
+
+    private fun applySevenBandLevels(eq: Equalizer, levels: IntArray) {
+        val nativeBands = eq.numberOfBands.toInt()
+        if (nativeBands <= 0 || levels.isEmpty()) return
+        val sums = IntArray(nativeBands)
+        val counts = IntArray(nativeBands)
+        levels.forEachIndexed { uiBand, level ->
+            val target = if (levels.size <= 1) 0 else
+                ((uiBand * (nativeBands - 1)) / (levels.size - 1f)).roundToInt().coerceIn(0, nativeBands - 1)
+            sums[target] += level
+            counts[target]++
+        }
+        for (band in 0 until nativeBands) {
+            if (counts[band] > 0) setBandLevelSafely(eq, band, sums[band] / counts[band])
+        }
     }
 
     private fun setBandLevelSafely(eq: Equalizer, band: Int, requested: Int) {
