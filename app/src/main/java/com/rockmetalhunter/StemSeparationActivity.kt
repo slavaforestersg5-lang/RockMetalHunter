@@ -9,6 +9,7 @@ import android.provider.OpenableColumns
 import android.view.Gravity
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AlertDialog
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -24,6 +25,7 @@ import java.util.concurrent.Executors
 class StemSeparationActivity : AppCompatActivity() {
     companion object {
         private const val PICK_AUDIO = 4104
+    private const val SAVE_STEM = 4105
         private const val MODEL_URL = "https://huggingface.co/adefossez/HTDemucs-6s/resolve/3c5ee475be622df764938de97e4281a7b07ffa58/5c90dfd2.safetensors"
         private const val MODEL_SHA = "d2a1745f0744721f6b8ca5bf469b67c651ea5ed1b52998cab033b2158609d411"
         private val STEMS = listOf("drums", "bass", "other", "vocals", "guitar", "piano")
@@ -37,6 +39,9 @@ class StemSeparationActivity : AppCompatActivity() {
     private var sourceUri: Uri? = null
     private var nativeEngineTouched = false
     private var sourceName = "Аудиофайл"
+    private var lastOutputDir: File? = null
+    private var pendingExportFile: File? = null
+    private var progressStartedAt = 0L
     private var status: TextView? = null
     private var fileLabel: TextView? = null
     private var progress: ProgressBar? = null
@@ -84,6 +89,12 @@ class StemSeparationActivity : AppCompatActivity() {
         root.addView(fileLabel)
         startButton = makeButton("РАЗДЕЛИТЬ ТРЕК") { startSeparation() }
         root.addView(startButton, LinearLayout.LayoutParams(-1, dp(46)))
+        val fileActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fileActions.addView(makeButton("📁  ПАПКА") { showOutputFolder() },
+            LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4); topMargin = dp(6) })
+        fileActions.addView(makeButton("СОХРАНИТЬ КАК") { chooseStemToExport() },
+            LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4); topMargin = dp(6) })
+        root.addView(fileActions)
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 1000; progressTintList = android.content.res.ColorStateList.valueOf(0xFF20D5E8.toInt())
         }
@@ -170,6 +181,10 @@ class StemSeparationActivity : AppCompatActivity() {
     @Deprecated("Uses Android document picker for compatibility.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == SAVE_STEM && resultCode == Activity.RESULT_OK) {
+            data?.data?.let { exportStem(it) }
+            return
+        }
         if (requestCode == PICK_AUDIO && resultCode == Activity.RESULT_OK) {
             val uri = data?.data ?: return
             sourceUri = uri
@@ -187,6 +202,7 @@ class StemSeparationActivity : AppCompatActivity() {
         val uri = sourceUri ?: run { Toast.makeText(this, "Сначала выбери песню", Toast.LENGTH_SHORT).show(); return }
         if (Build.VERSION.SDK_INT < 29 || Build.SUPPORTED_ABIS.none { it == "arm64-v8a" }) return
         startButton?.isEnabled = false
+        progressStartedAt = android.os.SystemClock.elapsedRealtime()
         setProgress(0.01f, "Подготовка…")
         worker.execute {
             try {
@@ -202,6 +218,7 @@ class StemSeparationActivity : AppCompatActivity() {
                 val safeName = sourceName.substringBeforeLast('.').replace(Regex("[^A-Za-z0-9А-Яа-я_-]"), "_").take(36)
                 val output = File(File(filesDir, "separated"), safeName + "_" + System.currentTimeMillis())
                 output.mkdirs()
+                lastOutputDir = output
                 val raw = File(cacheDir, "stem_input.f32")
                 val prepared = File(cacheDir, "stem_prepared.f32")
                 val format = decodeAudio(uri, raw) { setProgress(0.25f + it * 0.20f, "Декодирование: " + (it * 100).toInt() + "%") }
@@ -215,7 +232,7 @@ class StemSeparationActivity : AppCompatActivity() {
                 handler.post {
                     createPlayers(output)
                     setProgress(1f, "Готово • " + engineInfo)
-                    status?.text = "Шесть дорожек готовы и сохранены в памяти приложения."
+                    status?.text = "Шесть дорожек готовы. Открой «Папка» или «Сохранить как», чтобы экспортировать WAV."
                     startButton?.isEnabled = true
                 }
             } catch (e: Throwable) {
@@ -229,7 +246,81 @@ class StemSeparationActivity : AppCompatActivity() {
     }
 
     private fun setProgress(value: Float, label: String) {
-        handler.post { progress?.progress = (value.coerceIn(0f, 1f) * 1000).toInt(); progressLabel?.text = label }
+        val fraction = value.coerceIn(0f, 1f)
+        handler.post {
+            progress?.progress = (fraction * 1000).toInt()
+            val percent = (fraction * 100).toInt()
+            val elapsed = android.os.SystemClock.elapsedRealtime() - progressStartedAt
+            val remaining = if (fraction >= 0.995f) 0L else if (fraction >= 0.05f && progressStartedAt > 0L)
+                (elapsed * (1f - fraction) / fraction).toLong().coerceAtLeast(0L) else -1L
+            val eta = when {
+                fraction >= 0.995f -> " • осталось 0 сек."
+                remaining >= 0L -> " • осталось " + formatDuration(remaining)
+                else -> " • расчёт времени…"
+            }
+            progressLabel?.text = "$label • $percent%$eta"
+        }
+    }
+
+    private fun formatDuration(milliseconds: Long): String {
+        val seconds = (milliseconds / 1000L).coerceAtLeast(0L)
+        return if (seconds >= 60L) String.format(java.util.Locale.getDefault(), "%d мин %02d сек", seconds / 60L, seconds % 60L)
+        else "$seconds сек"
+    }
+
+    private fun chooseStemToExport() {
+        val files = lastOutputDir?.listFiles()?.filter { it.isFile && it.extension.equals("wav", true) } ?: emptyList()
+        if (files.isEmpty()) {
+            Toast.makeText(this, "Сначала раздели песню — готовые дорожки появятся здесь.", Toast.LENGTH_LONG).show()
+            return
+        }
+        AlertDialog.Builder(this).setTitle("Сохранить дорожку как")
+            .setItems(files.map { it.nameWithoutExtension }.toTypedArray()) { _, which -> startStemExport(files[which]) }
+            .setNegativeButton("Отмена", null).show()
+    }
+
+    private fun showOutputFolder() {
+        val root = File(filesDir, "separated")
+        val sessions = root.listFiles()?.filter { it.isDirectory }?.sortedByDescending { it.lastModified() } ?: emptyList()
+        if (sessions.isEmpty()) {
+            Toast.makeText(this, "Папка пока пуста. Сначала раздели песню.", Toast.LENGTH_LONG).show()
+            return
+        }
+        AlertDialog.Builder(this).setTitle("Папка • готовые разделённые треки")
+            .setItems(sessions.map { it.name }.toTypedArray()) { _, which ->
+                val session = sessions[which]
+                val stems = session.listFiles()?.filter { it.isFile && it.extension.equals("wav", true) }?.sortedBy { it.name } ?: emptyList()
+                if (stems.isEmpty()) {
+                    Toast.makeText(this, "В этой папке нет готовых дорожек.", Toast.LENGTH_SHORT).show()
+                } else {
+                    AlertDialog.Builder(this).setTitle(session.name)
+                        .setItems(stems.map { it.nameWithoutExtension }.toTypedArray()) { _, index -> startStemExport(stems[index]) }
+                        .setNegativeButton("Назад", null).show()
+                }
+            }.setNegativeButton("Закрыть", null).show()
+    }
+
+    private fun startStemExport(file: File) {
+        pendingExportFile = file
+        startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = "audio/wav"
+            putExtra(Intent.EXTRA_TITLE, file.name)
+        }, SAVE_STEM)
+    }
+
+    private fun exportStem(destination: Uri) {
+        val source = pendingExportFile ?: return
+        try {
+            contentResolver.openOutputStream(destination, "w")?.use { output ->
+                source.inputStream().buffered().use { input -> input.copyTo(output) }
+            } ?: throw IOException("Не удалось открыть место сохранения.")
+            Toast.makeText(this, "Дорожка сохранена без повторного сжатия.", Toast.LENGTH_LONG).show()
+        } catch (e: Exception) {
+            Toast.makeText(this, "Ошибка сохранения: " + (e.message ?: "неизвестная ошибка"), Toast.LENGTH_LONG).show()
+        } finally {
+            pendingExportFile = null
+        }
     }
     private fun verifyModel(file: File): Boolean {
         if (!file.exists() || file.length() < 50_000_000L) return false
