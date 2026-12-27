@@ -26,6 +26,7 @@ class StemSeparationActivity : AppCompatActivity() {
     companion object {
         private const val PICK_AUDIO = 4104
     private const val SAVE_STEM = 4105
+        private const val PICK_OUTPUT_TREE = 4106
         private const val MODEL_URL = "https://huggingface.co/adefossez/HTDemucs-6s/resolve/3c5ee475be622df764938de97e4281a7b07ffa58/5c90dfd2.safetensors"
         private const val MODEL_SHA = "d2a1745f0744721f6b8ca5bf469b67c651ea5ed1b52998cab033b2158609d411"
         private val STEMS = listOf("drums", "bass", "other", "vocals", "guitar", "piano")
@@ -41,6 +42,8 @@ class StemSeparationActivity : AppCompatActivity() {
     private var sourceName = "Аудиофайл"
     private var lastOutputDir: File? = null
     private var pendingExportFile: File? = null
+    private var pendingExportFormat = "wav"
+    private var pendingAacBitrate = 192_000
     private var progressStartedAt = 0L
     private var lastProgressFraction = 0f
     private var status: TextView? = null
@@ -182,6 +185,16 @@ class StemSeparationActivity : AppCompatActivity() {
     @Deprecated("Uses Android document picker for compatibility.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == PICK_OUTPUT_TREE && resultCode == Activity.RESULT_OK) {
+            val tree = data?.data ?: return
+            try {
+                contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                copySessionToTree(tree)
+            } catch (e: Exception) {
+                Toast.makeText(this, "Не удалось открыть выбранную папку: ${e.message}", Toast.LENGTH_LONG).show()
+            }
+            return
+        }
         if (requestCode == SAVE_STEM && resultCode == Activity.RESULT_OK) {
             data?.data?.let { exportStem(it) }
             return
@@ -294,54 +307,193 @@ class StemSeparationActivity : AppCompatActivity() {
             Toast.makeText(this, "Сначала раздели песню — готовые дорожки появятся здесь.", Toast.LENGTH_LONG).show()
             return
         }
-        AlertDialog.Builder(this).setTitle("Сохранить дорожку как")
-            .setItems(files.map { it.nameWithoutExtension }.toTypedArray()) { _, which -> startStemExport(files[which]) }
-            .setNegativeButton("Отмена", null).show()
+        AlertDialog.Builder(this).setTitle("Выбери дорожку")
+            .setItems(files.map { it.nameWithoutExtension }.toTypedArray()) { _, which ->
+                chooseExportFormat(files[which])
+            }.setNegativeButton("Отмена", null).show()
+    }
+
+    private fun chooseExportFormat(file: File) {
+        AlertDialog.Builder(this).setTitle("Формат сохранения")
+            .setItems(arrayOf("WAV — без потери качества", "M4A (AAC) — с выбором битрейта")) { _, which ->
+                if (which == 0) {
+                    pendingExportFormat = "wav"
+                    startStemExport(file, "audio/wav", ".wav")
+                } else {
+                    val rates = intArrayOf(128_000, 192_000, 256_000, 320_000)
+                    AlertDialog.Builder(this).setTitle("Битрейт AAC")
+                        .setItems(arrayOf("128 кбит/с", "192 кбит/с", "256 кбит/с", "320 кбит/с")) { _, rateIndex ->
+                            pendingAacBitrate = rates[rateIndex]
+                            pendingExportFormat = "aac"
+                            startStemExport(file, "audio/mp4", ".m4a")
+                        }.setNegativeButton("Назад", null).show()
+                }
+            }.setNegativeButton("Отмена", null).show()
     }
 
     private fun showOutputFolder() {
-        val root = File(filesDir, "separated")
-        val sessions = root.listFiles()?.filter { it.isDirectory }?.sortedByDescending { it.lastModified() } ?: emptyList()
+        val sessions = File(filesDir, "separated").listFiles()
+            ?.filter { it.isDirectory && (it.listFiles()?.any { f -> f.extension.equals("wav", true) } == true) }
+            ?.sortedByDescending { it.lastModified() } ?: emptyList()
         if (sessions.isEmpty()) {
             Toast.makeText(this, "Папка пока пуста. Сначала раздели песню.", Toast.LENGTH_LONG).show()
             return
         }
-        AlertDialog.Builder(this).setTitle("Папка • готовые разделённые треки")
-            .setItems(sessions.map { it.name }.toTypedArray()) { _, which ->
-                val session = sessions[which]
-                val stems = session.listFiles()?.filter { it.isFile && it.extension.equals("wav", true) }?.sortedBy { it.name } ?: emptyList()
-                if (stems.isEmpty()) {
-                    Toast.makeText(this, "В этой папке нет готовых дорожек.", Toast.LENGTH_SHORT).show()
-                } else {
-                    AlertDialog.Builder(this).setTitle(session.name)
-                        .setItems(stems.map { it.nameWithoutExtension }.toTypedArray()) { _, index -> startStemExport(stems[index]) }
-                        .setNegativeButton("Назад", null).show()
-                }
-            }.setNegativeButton("Закрыть", null).show()
+        val latest = lastOutputDir?.takeIf { it.exists() } ?: sessions.first()
+        AlertDialog.Builder(this)
+            .setTitle("Экспорт папки с дорожками")
+            .setMessage("Выбери папку телефона. Все WAV-дорожки будут скопированы туда без сжатия.")
+            .setPositiveButton("Выбрать папку") { _, _ ->
+                startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK_OUTPUT_TREE)
+            }
+            .setNeutralButton("Показать дорожки") { _, _ ->
+                val stems = latest.listFiles()?.filter { it.isFile && it.extension.equals("wav", true) }?.sortedBy { it.name } ?: emptyList()
+                AlertDialog.Builder(this).setTitle(latest.name)
+                    .setItems(stems.map { it.name }.toTypedArray()) { _, index -> chooseExportFormat(stems[index]) }
+                    .setNegativeButton("Закрыть", null).show()
+            }
+            .setNegativeButton("Отмена", null).show()
     }
 
-    private fun startStemExport(file: File) {
+    private fun copySessionToTree(treeUri: Uri) {
+        val session = lastOutputDir?.takeIf { it.exists() } ?: throw IOException("Нет готовой папки с результатами.")
+        val files = session.listFiles()?.filter { it.isFile && it.extension.equals("wav", true) } ?: emptyList()
+        if (files.isEmpty()) throw IOException("В папке нет WAV-дорожек.")
+        val parent = androidx.documentfile.provider.DocumentFile.fromTreeUri(this, treeUri)
+            ?: throw IOException("Не удалось получить доступ к папке.")
+        var copied = 0
+        files.forEach { source ->
+            val target = parent.findFile(source.name) ?: parent.createFile("audio/wav", source.name)
+                ?: throw IOException("Не удалось создать \${source.name}")
+            contentResolver.openOutputStream(target.uri, "w")?.use { output ->
+                source.inputStream().buffered().use { input -> input.copyTo(output) }
+            } ?: throw IOException("Не удалось записать \${source.name}")
+            copied++
+        }
+        Toast.makeText(this, "Скопировано дорожек: $copied", Toast.LENGTH_LONG).show()
+        status?.text = "Результаты скопированы в выбранную папку телефона."
+    }
+
+    private fun startStemExport(file: File, mime: String, extension: String) {
         pendingExportFile = file
+        val title = file.nameWithoutExtension + extension
         startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
-            type = "audio/wav"
-            putExtra(Intent.EXTRA_TITLE, file.name)
+            type = mime
+            putExtra(Intent.EXTRA_TITLE, title)
         }, SAVE_STEM)
     }
 
     private fun exportStem(destination: Uri) {
         val source = pendingExportFile ?: return
-        try {
-            contentResolver.openOutputStream(destination, "w")?.use { output ->
-                source.inputStream().buffered().use { input -> input.copyTo(output) }
-            } ?: throw IOException("Не удалось открыть место сохранения.")
-            Toast.makeText(this, "Дорожка сохранена без повторного сжатия.", Toast.LENGTH_LONG).show()
-        } catch (e: Exception) {
-            Toast.makeText(this, "Ошибка сохранения: " + (e.message ?: "неизвестная ошибка"), Toast.LENGTH_LONG).show()
-        } finally {
-            pendingExportFile = null
+        val format = pendingExportFormat
+        val bitrate = pendingAacBitrate
+        worker.execute {
+            val temp = File(cacheDir, "stem_export_\${System.currentTimeMillis()}.m4a")
+            try {
+                if (format == "aac") {
+                    encodeWavToAac(source, temp, bitrate)
+                    contentResolver.openOutputStream(destination, "w")?.use { output ->
+                        temp.inputStream().buffered().use { input -> input.copyTo(output) }
+                    } ?: throw IOException("Не удалось открыть место сохранения.")
+                } else {
+                    contentResolver.openOutputStream(destination, "w")?.use { output ->
+                        source.inputStream().buffered().use { input -> input.copyTo(output) }
+                    } ?: throw IOException("Не удалось открыть место сохранения.")
+                }
+                handler.post {
+                    Toast.makeText(this, if (format == "aac") "Сохранено в M4A (AAC)." else "WAV сохранён без повторного сжатия.", Toast.LENGTH_LONG).show()
+                }
+            } catch (e: Exception) {
+                handler.post { Toast.makeText(this, "Ошибка сохранения: \${e.message ?: "неизвестная ошибка"}", Toast.LENGTH_LONG).show() }
+            } finally {
+                temp.delete()
+                pendingExportFile = null
+            }
         }
     }
+
+    // Encode the WAV PCM payload to AAC; the original WAV remains untouched.
+    private fun encodeWavToAac(wav: File, output: File, bitrate: Int) {
+        val input = RandomAccessFile(wav, "r")
+        var encoder: MediaCodec? = null
+        var muxer: MediaMuxer? = null
+        try {
+            val header = ByteArray(44)
+            input.readFully(header)
+            val h = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+            if (String(header, 0, 4, Charsets.US_ASCII) != "RIFF" ||
+                String(header, 8, 4, Charsets.US_ASCII) != "WAVE" ||
+                h.getShort(20).toInt() != 1 || h.getShort(22).toInt() != 2 ||
+                h.getInt(24) != 44100 || h.getShort(34).toInt() != 16) {
+                throw IOException("Ожидался WAV PCM 16-bit stereo 44,1 кГц.")
+            }
+            val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, 44100, 2).apply {
+                setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
+                setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
+                setInteger(MediaFormat.KEY_MAX_INPUT_SIZE, 16384)
+            }
+            encoder = MediaCodec.createEncoderByType(MediaFormat.MIMETYPE_AUDIO_AAC)
+            encoder.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            encoder.start()
+            muxer = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            var track = -1
+            var muxerStarted = false
+            var inputDone = false
+            var outputDone = false
+            var queuedBytes = 0L
+            val info = MediaCodec.BufferInfo()
+            val pcm = ByteArray(8192)
+            while (!outputDone) {
+                if (!inputDone) {
+                    val ix = encoder.dequeueInputBuffer(10_000)
+                    if (ix >= 0) {
+                        val buffer = encoder.getInputBuffer(ix) ?: throw IOException("Нет входного буфера AAC.")
+                        buffer.clear()
+                        val count = input.read(pcm, 0, minOf(buffer.remaining(), pcm.size))
+                        if (count <= 0) {
+                            val pts = queuedBytes * 1_000_000L / (44100L * 2L * 2L)
+                            encoder.queueInputBuffer(ix, 0, 0, pts, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            inputDone = true
+                        } else {
+                            buffer.put(pcm, 0, count)
+                            val pts = queuedBytes * 1_000_000L / (44100L * 2L * 2L)
+                            encoder.queueInputBuffer(ix, 0, count, pts, 0)
+                            queuedBytes += count
+                        }
+                    }
+                }
+                val ox = encoder.dequeueOutputBuffer(info, 10_000)
+                when {
+                    ox == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
+                        if (muxerStarted) throw IOException("Неожиданно изменился формат AAC.")
+                        track = muxer.addTrack(encoder.outputFormat)
+                        muxer.start()
+                        muxerStarted = true
+                    }
+                    ox >= 0 -> {
+                        val encoded = encoder.getOutputBuffer(ox) ?: throw IOException("Пустой AAC буфер.")
+                        if (info.size > 0 && info.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG == 0) {
+                            if (!muxerStarted) throw IOException("AAC muxer не готов.")
+                            encoded.position(info.offset)
+                            encoded.limit(info.offset + info.size)
+                            muxer.writeSampleData(track, encoded, info)
+                        }
+                        encoder.releaseOutputBuffer(ox, false)
+                        if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) outputDone = true
+                    }
+                }
+            }
+            if (!muxerStarted || output.length() == 0L) throw IOException("Не удалось сформировать AAC-файл.")
+        } finally {
+            try { encoder?.stop() } catch (_: Exception) { }
+            try { encoder?.release() } catch (_: Exception) { }
+            try { muxer?.stop() } catch (_: Exception) { }
+            try { muxer?.release() } catch (_: Exception) { }
+            input.close()
+        }
+    }
+
     private fun verifyModel(file: File): Boolean {
         if (!file.exists() || file.length() < 50_000_000L) return false
         val md = MessageDigest.getInstance("SHA-256")
