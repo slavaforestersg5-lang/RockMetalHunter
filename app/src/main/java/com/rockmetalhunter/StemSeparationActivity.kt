@@ -40,10 +40,25 @@ class StemSeparationActivity : AppCompatActivity() {
     private var pendingExportFile: File? = null
     private var pendingExportFormat = "wav"
     private var pendingAacBitrate = 192_000
+        get() = field
+        set(value) {
+            field = value
+            exportPrefs.edit().putInt("aac_bitrate", value).apply()
+        }
     private var pendingFolderExportDir: File? = null
     private val exportPrefs by lazy { getSharedPreferences("stem_export_settings", MODE_PRIVATE) }
     private fun savedExportTree(): Uri? =
         exportPrefs.getString("last_export_tree_uri", null)?.let { Uri.parse(it) }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        pendingAacBitrate = exportPrefs.getInt("aac_bitrate", 192_000)
+        buildUi()
+        if (Build.VERSION.SDK_INT < 29 || Build.SUPPORTED_ABIS.none { it == "arm64-v8a" }) {
+            status?.text = "Потрібен Android 10 або новіший і 64-бітний процесор ARM."
+            startButton?.isEnabled = false
+        }
+    }
     private var progressStartedAt = 0L
     private var lastProgressFraction = 0f
     private var status: TextView? = null
@@ -66,14 +81,7 @@ class StemSeparationActivity : AppCompatActivity() {
         }
     }
 
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        buildUi()
-        if (Build.VERSION.SDK_INT < 29 || Build.SUPPORTED_ABIS.none { it == "arm64-v8a" }) {
-            status?.text = "Потрібен Android 10 або новіший і 64-бітний процесор ARM."
-            startButton?.isEnabled = false
-        }
-    }
+
 
     private fun buildUi() {
         val root = LinearLayout(this).apply {
