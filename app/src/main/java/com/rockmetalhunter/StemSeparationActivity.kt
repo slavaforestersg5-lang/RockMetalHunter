@@ -309,7 +309,7 @@ class StemSeparationActivity : AppCompatActivity() {
                     " • залишилося приблизно ${formatDuration(remaining)}"
                 else
                     " • обчислюємо час…"
-                "$label • выполнено $percent%$eta"
+                "$label • виконано $percent%$eta"
             }
         }
     }
@@ -397,6 +397,31 @@ class StemSeparationActivity : AppCompatActivity() {
             val alignedBytes = bytes - bytes % 4L
             if (alignedBytes <= 0L || alignedBytes > 0xffffffffL - 36L)
                 throw IOException("Некоректна тривалість аудіо.")
+            // Scan the selected mix first. If summed stems exceed PCM16 range,
+            // attenuate the complete mix uniformly instead of hard-clipping peaks.
+            val scanBuffers = Array(6) { ByteArray(16 * 1024) }
+            var scanRemaining = alignedBytes
+            var peak = 0f
+            while (scanRemaining > 0L) {
+                val count = minOf(scanBuffers[0].size.toLong(), scanRemaining).toInt().let { it - it % 4 }
+                for (i in inputs.indices) inputs[i].readFully(scanBuffers[i], 0, count)
+                var p = 0
+                while (p < count) {
+                    var value = 0f
+                    for (i in inputs.indices) {
+                        if (gains[i] == 0) continue
+                        val sample = ((scanBuffers[i][p].toInt() and 255) or
+                            (scanBuffers[i][p + 1].toInt() shl 8)).toShort().toInt()
+                        value += sample * gains[i] / 100f
+                    }
+                    peak = maxOf(peak, kotlin.math.abs(value))
+                    p += 2
+                }
+                scanRemaining -= count
+            }
+            inputs.forEach { it.seek(44L) }
+            val mixGain = if (peak > 32700f) 32700f / peak else 1f
+
             output.outputStream().buffered().use { out ->
                 val header = ByteBuffer.allocate(44).order(ByteOrder.LITTLE_ENDIAN)
                 header.put("RIFF".toByteArray(Charsets.US_ASCII))
@@ -422,7 +447,7 @@ class StemSeparationActivity : AppCompatActivity() {
                             val sample = ((buffers[i][p].toInt() and 255) or (buffers[i][p + 1].toInt() shl 8)).toShort().toInt()
                             value += sample * gains[i] / 100f
                         }
-                        val clipped = value.coerceIn(-32768f, 32767f).toInt().toShort().toInt()
+                        val clipped = (value * mixGain).coerceIn(-32768f, 32767f).toInt().toShort().toInt()
                         result[p] = clipped.toByte()
                         result[p + 1] = (clipped shr 8).toByte()
                         p += 2
