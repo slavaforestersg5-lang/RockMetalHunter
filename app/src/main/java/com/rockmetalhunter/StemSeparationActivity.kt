@@ -10,10 +10,6 @@ import android.view.Gravity
 import android.widget.*
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AlertDialog
-import androidx.media3.common.AudioAttributes
-import androidx.media3.common.C
-import androidx.media3.common.MediaItem
-import androidx.media3.exoplayer.ExoPlayer
 import java.io.*
 import java.net.HttpURLConnection
 import java.net.URL
@@ -35,7 +31,7 @@ class StemSeparationActivity : AppCompatActivity() {
     private val worker = Executors.newSingleThreadExecutor()
     private val handler = Handler(Looper.getMainLooper())
     private val bars = ArrayList<SeekBar>()
-    private val players = ArrayList<ExoPlayer>()
+    private var mixer: StemPcmMixer? = null
     private val levels = IntArray(6) { 100 }
     private var sourceUri: Uri? = null
     private var nativeEngineTouched = false
@@ -56,9 +52,9 @@ class StemSeparationActivity : AppCompatActivity() {
     private var positionBar: SeekBar? = null
     private val ticker = object : Runnable {
         override fun run() {
-            val p = players.firstOrNull()
-            if (p != null && p.duration > 0 && positionBar?.isPressed != true)
-                positionBar?.progress = (p.currentPosition * 1000L / p.duration).toInt().coerceIn(0, 1000)
+            val m = mixer
+            if (m != null && m.duration > 0 && positionBar?.isPressed != true)
+                positionBar?.progress = (m.currentPosition * 1000L / m.duration).toInt().coerceIn(0, 1000)
             handler.postDelayed(this, 300)
         }
     }
@@ -132,7 +128,7 @@ class StemSeparationActivity : AppCompatActivity() {
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(s: SeekBar?, value: Int, fromUser: Boolean) {
                         levels[index] = value; label.text = labelText + ": " + value + "%"
-                        if (index < players.size) players[index].volume = value / 100f
+                        mixer?.setVolume(index, value)
                     }
                     override fun onStartTrackingTouch(s: SeekBar?) = Unit
                     override fun onStopTrackingTouch(s: SeekBar?) = Unit
@@ -150,8 +146,8 @@ class StemSeparationActivity : AppCompatActivity() {
                 override fun onProgressChanged(s: SeekBar?, value: Int, fromUser: Boolean) = Unit
                 override fun onStartTrackingTouch(s: SeekBar?) = Unit
                 override fun onStopTrackingTouch(s: SeekBar?) {
-                    val d = players.firstOrNull()?.duration ?: 0L
-                    if (d > 0) players.forEach { it.seekTo(d * (s?.progress ?: 0) / 1000L) }
+                    val d = mixer?.duration ?: 0L
+                    if (d > 0) mixer?.seekTo(d * (s?.progress ?: 0) / 1000L)
                 }
             })
         }
@@ -246,9 +242,13 @@ class StemSeparationActivity : AppCompatActivity() {
                 prepared.delete()
                 if (STEMS.any { !File(output, it + ".wav").exists() }) throw IOException("Не все дорожки созданы.")
                 handler.post {
-                    createPlayers(output)
-                    setProgress(1f, "Готово • " + engineInfo)
-                    status?.text = "Шесть дорожек готовы. Открой «Папка» или «Сохранить как», чтобы экспортировать WAV."
+                    try {
+                        createPlayers(output)
+                        setProgress(1f, "Готово • " + engineInfo)
+                        status?.text = "Шесть дорожек готовы. Общий PCM-микшер синхронизирует их воспроизведение."
+                    } catch (e: Exception) {
+                        status?.text = "Дорожки сохранены, но микшер не запустился: " + (e.message ?: "ошибка")
+                    }
                     startButton?.isEnabled = true
                 }
             } catch (e: Throwable) {
@@ -606,35 +606,42 @@ class StemSeparationActivity : AppCompatActivity() {
 
     private fun createPlayers(directory: File) {
         releasePlayers()
-        STEMS.forEachIndexed { index, stem ->
-            players.add(ExoPlayer.Builder(this).build().apply {
-                setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), false)
-                volume = levels[index] / 100f
-                setMediaItem(MediaItem.fromUri(Uri.fromFile(File(directory, stem + ".wav"))))
-                prepare()
-            })
+        val files = STEMS.map { File(directory, "$it.wav") }
+        mixer = StemPcmMixer(files).also { m ->
+            levels.forEachIndexed { index, value -> m.setVolume(index, value) }
         }
         playButton?.isEnabled = true
+        positionBar?.progress = 0
         handler.removeCallbacks(ticker); handler.post(ticker)
     }
     private fun setMode(source: Int) {
-        for (i in levels.indices) { levels[i] = if (i == source) 100 else 0; bars[i].progress = levels[i]; if (i < players.size) players[i].volume = levels[i] / 100f }
+        for (i in levels.indices) {
+            levels[i] = if (i == source) 100 else 0
+            bars[i].progress = levels[i]
+            mixer?.setVolume(i, levels[i])
+        }
         pausePlayers()
     }
     private fun setInstrumental() {
-        for (i in levels.indices) { levels[i] = if (i == 3) 0 else 100; bars[i].progress = levels[i]; if (i < players.size) players[i].volume = levels[i] / 100f }
+        for (i in levels.indices) {
+            levels[i] = if (i == 3) 0 else 100
+            bars[i].progress = levels[i]
+            mixer?.setVolume(i, levels[i])
+        }
         pausePlayers()
     }
     private fun togglePlayback() {
-        val first = players.firstOrNull() ?: return
-        if (first.isPlaying) pausePlayers() else {
-            val pos = first.currentPosition
-            players.forEach { it.seekTo(pos); it.play() }
+        val m = mixer ?: return
+        if (m.isPlaying) pausePlayers() else {
+            m.play()
             playButton?.text = "Ⅱ  ПАУЗА"
         }
     }
-    private fun pausePlayers() { players.forEach { it.pause() }; playButton?.text = "▶  СЛУШАТЬ" }
-    private fun releasePlayers() { players.forEach { try { it.release() } catch (_: Exception) { } }; players.clear() }
+    private fun pausePlayers() { mixer?.pause(); playButton?.text = "▶  СЛУШАТЬ" }
+    private fun releasePlayers() {
+        try { mixer?.close() } catch (_: Exception) { }
+        mixer = null
+    }
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     override fun onResume() { super.onResume(); handler.removeCallbacks(ticker); handler.post(ticker) }
     override fun onPause() { pausePlayers(); handler.removeCallbacks(ticker); super.onPause() }
