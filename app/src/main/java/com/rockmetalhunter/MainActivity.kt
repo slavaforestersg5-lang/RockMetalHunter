@@ -2832,9 +2832,8 @@ class MainActivity : AppCompatActivity() {
         }
         controllerFuture = null
         controller = null
-        if (isFinishing) {
-            stopService(android.content.Intent(this, MusicService::class.java))
-        }
+        // MusicService is closed explicitly from onStop with ACTION_CLOSE_PLAYER.
+        // Avoid racing stopService against that command during Activity teardown.
         progressTask?.let { progressHandler.removeCallbacks(it) }
         progressHandler.removeCallbacksAndMessages(null)
         if (::auroraVisualizer.isInitialized) auroraVisualizer.stopAnimation()
