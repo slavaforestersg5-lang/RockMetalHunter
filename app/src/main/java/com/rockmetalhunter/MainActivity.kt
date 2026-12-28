@@ -2793,6 +2793,99 @@ class MainActivity : AppCompatActivity() {
                     return value
                 }
 
+                // Open-source-first lookup: MusicBrainz recording/release metadata + Cover Art Archive.
+                // Search by the exact track and artist, then prefer releases matching the album
+                // already shown in the player's information ticker.
+                if (artwork.isBlank() && artist.isNotBlank() && title.isNotBlank()) {
+                    try {
+                        val recordingQuery = URLEncoder.encode("recording:\"$title\" AND artist:\"$artist\"", "UTF-8")
+                        val recordings = getJson("https://musicbrainz.org/ws/2/recording/?query=$recordingQuery&fmt=json&inc=releases+artist-credits&limit=30")
+                            .optJSONArray("recordings") ?: JSONArray()
+                        val releaseCandidates = ArrayList<Pair<Int, String>>()
+                        for (i in 0 until recordings.length()) {
+                            val recording = recordings.optJSONObject(i) ?: continue
+                            val recordingTitle = recording.optString("title", "")
+                            val titleMatch = score(artist, recordingTitle, album)
+                            if (titleMatch < 20) continue
+                            val credits = recording.optJSONArray("artist-credit")
+                            val creditedArtist = buildString {
+                                if (credits != null) for (j in 0 until credits.length()) {
+                                    val credit = credits.optJSONObject(j) ?: continue
+                                    append(credit.optJSONObject("artist")?.optString("name", "").orEmpty())
+                                    append(credit.optString("name", ""))
+                                }
+                            }
+                            if (score(creditedArtist, recordingTitle, album) < 20) continue
+                            val releases = recording.optJSONArray("releases") ?: continue
+                            for (j in 0 until releases.length()) {
+                                val release = releases.optJSONObject(j) ?: continue
+                                val releaseId = release.optString("id", "")
+                                val releaseTitle = release.optString("title", "")
+                                if (releaseId.isBlank() || releaseTitle.isBlank()) continue
+                                val releaseScore = score(artist, recordingTitle, releaseTitle) +
+                                    if (album.isNotBlank()) {
+                                        val normalizedAlbum = clean(album)
+                                        val normalizedRelease = clean(releaseTitle)
+                                        when {
+                                            normalizedAlbum == normalizedRelease -> 35
+                                            normalizedAlbum.contains(normalizedRelease) || normalizedRelease.contains(normalizedAlbum) -> 18
+                                            else -> -8
+                                        }
+                                    } else 0
+                                releaseCandidates.add(releaseScore to releaseId)
+                            }
+                        }
+                        for ((_, releaseId) in releaseCandidates.sortedByDescending { it.first }.distinctBy { it.second }.take(8)) {
+                            try {
+                                val images = getJson("https://coverartarchive.org/release/$releaseId")
+                                    .optJSONArray("images") ?: continue
+                                for (j in 0 until images.length()) {
+                                    val image = images.optJSONObject(j) ?: continue
+                                    if (image.optBoolean("front", j == 0)) {
+                                        artwork = image.optJSONObject("thumbnails")?.optString("large", "").orEmpty()
+                                            .ifBlank { image.optString("image", "") }
+                                        if (artwork.isNotBlank()) break
+                                    }
+                                }
+                            } catch (_: Exception) { }
+                            if (artwork.isNotBlank()) break
+                        }
+                    } catch (_: Exception) { }
+                }
+
+                // Wikimedia Commons is a free, openly licensed image fallback.
+                // Require artist and album/track words in the file title to avoid unrelated covers.
+                if (artwork.isBlank() && artist.isNotBlank() && (album.isNotBlank() || title.isNotBlank())) {
+                    try {
+                        val commonsQuery = URLEncoder.encode(
+                            listOf(artist, album.ifBlank { title }, "album cover").joinToString(" "),
+                            "UTF-8"
+                        )
+                        val commons = getJson(
+                            "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=$commonsQuery&gsrnamespace=6&gsrlimit=20&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=600&format=json"
+                        ).optJSONObject("query")?.optJSONObject("pages")
+                        if (commons != null) {
+                            val pages = commons.keys()
+                            var bestCommonsScore = 0
+                            while (pages.hasNext()) {
+                                val page = commons.optJSONObject(pages.next()) ?: continue
+                                val fileTitle = page.optString("title", "")
+                                val fileScore = score(artist, fileTitle, album.ifBlank { title })
+                                val info = page.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
+                                val metadata = info.optJSONObject("extmetadata")
+                                val license = metadata?.optJSONObject("LicenseShortName")?.optString("value", "").orEmpty()
+                                val imageUrl = info.optString("thumburl", "").ifBlank { info.optString("url", "") }
+                                // Commons requires licensing metadata; keep only files with a declared license.
+                                if (imageUrl.isNotBlank() && license.isNotBlank() && fileScore > bestCommonsScore) {
+                                    bestCommonsScore = fileScore
+                                    artwork = imageUrl
+                                }
+                            }
+                            if (bestCommonsScore < 20) artwork = ""
+                        }
+                    } catch (_: Exception) { }
+                }
+
                 // Apple album search is most reliable when local tags contain an album name.
                 if (artist.isNotBlank() && album.isNotBlank()) {
                     val q = URLEncoder.encode("$artist $album", "UTF-8")
