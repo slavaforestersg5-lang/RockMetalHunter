@@ -1077,7 +1077,30 @@ class MainActivity : AppCompatActivity() {
                     ?: (pair.first + 4000L)
                 val spanDuration = (nextStart - pair.first).coerceAtLeast(500L)
                 val fraction = ((positionMs - pair.first).toFloat() / spanDuration.toFloat()).coerceIn(0f, 0.999f)
-                val activeWord = (fraction * words.size).toInt().coerceIn(0, words.lastIndex)
+                // Estimate spoken word timing by syllable-like vowel groups instead
+                // of giving every word identical duration. This is smoother for long
+                // words and avoids highlighting tiny words for the same time as long ones.
+                fun wordWeight(value: String): Float {
+                    val letters = value.lowercase().filter { it.isLetter() }
+                    val vowelGroups = Regex("[аеєиіїоуюяaеиоуыэюя]").findAll(letters).count()
+                    val syllables = vowelGroups.coerceAtLeast(1)
+                    val punctuationPause = if (value.lastOrNull() in listOf(',', ';', ':', '.', '!', '?')) 0.35f else 0f
+                    return syllables.toFloat() + punctuationPause
+                }
+                val weights = words.map { wordWeight(it.value) }
+                val totalWeight = weights.sum().coerceAtLeast(1f)
+                val targetWeight = fraction * totalWeight
+                var accumulated = 0f
+                var estimatedWord = 0
+                for (wordIndex in weights.indices) {
+                    if (targetWeight < accumulated + weights[wordIndex]) {
+                        estimatedWord = wordIndex
+                        break
+                    }
+                    accumulated += weights[wordIndex]
+                    estimatedWord = wordIndex
+                }
+                val activeWord = estimatedWord.coerceIn(0, words.lastIndex)
                 words.forEachIndexed { wordIndex, word ->
                     val start = lineStart + word.range.first
                     val end = lineStart + word.range.last + 1
@@ -1118,7 +1141,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun chooseInfoTranslation() {
-        val source = if (extraInfoMode == "artist") artistInfoOriginal else lyricsOriginal
+        val source = if (extraInfoMode == "artist") artistInfoOriginal
+            else if (lyricsSynced.isNotEmpty()) lyricsSynced.joinToString("\n") { it.second }
+            else lyricsOriginal
         if (source.isBlank()) {
             Toast.makeText(this, "Спочатку дочекайся завантаження інформації", Toast.LENGTH_SHORT).show()
             return
@@ -1137,18 +1162,35 @@ class MainActivity : AppCompatActivity() {
         showExtraInfoPanel(mode, heading, "Перекладаю…", true)
         executor.execute {
             val translated = try {
-                // Translate paragraph by paragraph so blank lines, verse/chorus
-                // separation, headings and the artist biography layout survive.
-                source.split("\n\n").joinToString("\n\n") { paragraph ->
-                    if (paragraph.isBlank()) "" else {
-                        val query = URLEncoder.encode(paragraph, "UTF-8")
-                        val url = "https://api.mymemory.translated.net/get?q=" + query + "&langpair=autodetect%7C" + language
-                        val response = JSONObject(fetchTextUrl(url))
-                        if (response.optInt("responseStatus", 200) != 200) {
-                            throw IllegalStateException(response.optString("responseDetails", "Translation service error"))
+                // MyMemory rejects long lyric blocks. Translate line-by-line in
+                // bounded chunks, retaining every newline so timed karaoke lines
+                // can be paired with their original LRCLIB timestamps.
+                fun translateChunk(chunk: String): String {
+                    val query = URLEncoder.encode(chunk, "UTF-8")
+                    val url = "https://api.mymemory.translated.net/get?q=" + query + "&langpair=autodetect%7C" + language
+                    val response = JSONObject(fetchTextUrl(url))
+                    if (response.optInt("responseStatus", 200) != 200) {
+                        throw IllegalStateException(response.optString("responseDetails", "Translation service error"))
+                    }
+                    val result = response.optJSONObject("responseData")?.optString("translatedText", "").orEmpty()
+                    android.text.Html.fromHtml(result, android.text.Html.FROM_HTML_MODE_LEGACY).toString()
+                }
+                source.split("\n").joinToString("\n") { line ->
+                    if (line.isBlank()) "" else if (line.length <= 450) {
+                        translateChunk(line)
+                    } else {
+                        val pieces = mutableListOf<String>()
+                        var current = StringBuilder()
+                        line.split(Regex("\\s+")).forEach { word ->
+                            if (current.isNotEmpty() && current.length + word.length + 1 > 420) {
+                                pieces += current.toString()
+                                current = StringBuilder()
+                            }
+                            if (current.isNotEmpty()) current.append(' ')
+                            current.append(word)
                         }
-                        val result = response.optJSONObject("responseData")?.optString("translatedText", "").orEmpty()
-                        android.text.Html.fromHtml(result, android.text.Html.FROM_HTML_MODE_LEGACY).toString()
+                        if (current.isNotEmpty()) pieces += current.toString()
+                        pieces.joinToString(" ") { translateChunk(it) }
                     }
                 }
             } catch (_: Exception) { "" }
