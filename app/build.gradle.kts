@@ -6,13 +6,13 @@ plugins {
 android {
     namespace = "com.rockmetalhunter"
     compileSdk = 35
+    ndkVersion = "27.2.12479018"
     defaultConfig {
         applicationId = "com.rockmetalhunter"
         minSdk = 26
         targetSdk = 35
         versionCode = 47
         versionName = "1.6.2"
-        ndkVersion = "27.2.12479018"
         externalNativeBuild {
             cmake {
                 cppFlags += "-std=c++17"
