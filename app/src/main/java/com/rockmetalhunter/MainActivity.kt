@@ -1014,6 +1014,7 @@ class MainActivity : AppCompatActivity() {
         lyricsOriginal = ""
         lyricsSynced = emptyList()
         lyricsDisplaySynced = emptyList()
+        lyricsTranslationVisible = false
         karaokeActiveIndex = -1
         karaokeLastScrollIndex = -1
         showExtraInfoPanel("lyrics", "ТЕКСТ ПІСНІ", "Шукаю текст композиції…", true)
@@ -1057,8 +1058,10 @@ class MainActivity : AppCompatActivity() {
         return result.sortedBy { it.first }
     }
 
+    private var lyricsTranslationVisible = false
+
     private fun updateKaraokeLyrics(positionMs: Long) {
-        if (extraInfoMode != "lyrics" || lyricsDisplaySynced.isEmpty() || !::extraInfoText.isInitialized) return
+        if (extraInfoMode != "lyrics" || lyricsTranslationVisible || lyricsDisplaySynced.isEmpty() || !::extraInfoText.isInitialized) return
         var active = -1
         for (i in lyricsDisplaySynced.indices) {
             if (lyricsDisplaySynced[i].first <= positionMs) active = i else break
@@ -1158,63 +1161,73 @@ class MainActivity : AppCompatActivity() {
 
     private fun translateInfo(source: String, language: String, languageName: String, mode: String) {
         val request = ++infoRequestId
-        val heading = if (mode == "artist") "ПЕРЕКЛАД • " + languageName.uppercase() else "ПЕРЕКЛАД • " + languageName.uppercase()
-        showExtraInfoPanel(mode, heading, "Перекладаю…", true)
+        val heading = "ПЕРЕКЛАД • " + languageName.uppercase()
+        showExtraInfoPanel(mode, heading, "Перекладаю українською…", true)
         executor.execute {
+            var translationError = ""
             val translated = try {
-                // MyMemory rejects long lyric blocks. Translate line-by-line in
-                // bounded chunks, retaining every newline so timed karaoke lines
-                // can be paired with their original LRCLIB timestamps.
                 fun translateChunk(chunk: String): String {
-                    val query = URLEncoder.encode(chunk, "UTF-8")
-                    val url = "https://api.mymemory.translated.net/get?q=" + query + "&langpair=autodetect%7C" + language
-                    val response = JSONObject(fetchTextUrl(url))
-                    if (response.optInt("responseStatus", 200) != 200) {
-                        throw IllegalStateException(response.optString("responseDetails", "Translation service error"))
-                    }
-                    val result = response.optJSONObject("responseData")?.optString("translatedText", "").orEmpty()
-                    return android.text.Html.fromHtml(result, android.text.Html.FROM_HTML_MODE_LEGACY).toString()
-                }
-                source.split("\n").joinToString("\n") { line ->
-                    if (line.isBlank()) "" else if (line.length <= 450) {
-                        translateChunk(line)
-                    } else {
-                        val pieces = mutableListOf<String>()
-                        var current = StringBuilder()
-                        line.split(Regex("\\s+")).forEach { word ->
-                            if (current.isNotEmpty() && current.length + word.length + 1 > 420) {
-                                pieces += current.toString()
-                                current = StringBuilder()
-                            }
-                            if (current.isNotEmpty()) current.append(' ')
-                            current.append(word)
+                    val encoded = URLEncoder.encode(chunk, "UTF-8")
+                    // Google Translate's lightweight endpoint is the primary provider.
+                    // MyMemory is retained as a fallback if Google is temporarily unavailable.
+                    try {
+                        val googleUrl = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=" +
+                            language + "&dt=t&q=" + encoded
+                        val root = JSONArray(fetchTextUrl(googleUrl))
+                        val segments = root.optJSONArray(0) ?: throw IllegalStateException("Порожня відповідь перекладача")
+                        val result = StringBuilder()
+                        for (i in 0 until segments.length()) {
+                            val segment = segments.optJSONArray(i) ?: continue
+                            result.append(segment.optString(0))
                         }
-                        if (current.isNotEmpty()) pieces += current.toString()
-                        pieces.joinToString(" ") { translateChunk(it) }
+                        result.toString().ifBlank { throw IllegalStateException("Перекладач не повернув текст") }
+                    } catch (googleError: Exception) {
+                        val memoryUrl = "https://api.mymemory.translated.net/get?q=" + encoded +
+                            "&langpair=autodetect%7C" + language
+                        val response = JSONObject(fetchTextUrl(memoryUrl))
+                        if (response.optInt("responseStatus", 200) != 200) {
+                            throw IllegalStateException(response.optString("responseDetails", "Помилка MyMemory"), googleError)
+                        }
+                        val result = response.optJSONObject("responseData")?.optString("translatedText", "").orEmpty()
+                        android.text.Html.fromHtml(result, android.text.Html.FROM_HTML_MODE_LEGACY)
+                            .toString().ifBlank { throw IllegalStateException("Обидва сервіси не повернули переклад", googleError) }
                     }
                 }
-            } catch (_: Exception) { "" }
+
+                fun splitLongLine(line: String): List<String> {
+                    if (line.length <= 350) return listOf(line)
+                    val parts = mutableListOf<String>()
+                    val current = StringBuilder()
+                    line.split(Regex("\\s+")).forEach { word ->
+                        if (current.isNotEmpty() && current.length + word.length + 1 > 350) {
+                            parts += current.toString()
+                            current.setLength(0)
+                        }
+                        if (current.isNotEmpty()) current.append(' ')
+                        current.append(word)
+                    }
+                    if (current.isNotEmpty()) parts += current.toString()
+                    return parts
+                }
+
+                source.lineSequence().joinToString("\n") { line ->
+                    if (line.isBlank()) "" else splitLongLine(line).joinToString(" ") { translateChunk(it) }
+                }
+            } catch (error: Exception) {
+                translationError = error.localizedMessage ?: error.javaClass.simpleName
+                ""
+            }
             runOnUiThread {
                 if (request != infoRequestId || extraInfoMode != mode) return@runOnUiThread
                 if (translated.isBlank()) {
-                    extraInfoText.text = "Не вдалося виконати переклад. Перевір з’єднання або спробуй ще раз пізніше."
+                    extraInfoText.text = "Не вдалося перекласти текст. Перевір інтернет-з’єднання та спробуй ще раз. Деталі: " +
+                        translationError.take(180)
                 } else {
+                    // Translation is a separate plain-text view. Karaoke timestamps and
+                    // word highlighting always remain attached to the original lyrics.
+                    if (mode == "lyrics") lyricsTranslationVisible = true
                     extraInfoText.text = translated
-                    if (mode == "lyrics" && lyricsSynced.isNotEmpty()) {
-                        val translatedLines = translated.lineSequence().filter { it.isNotBlank() }.toList()
-                        // Keep LRCLIB timestamps attached to the translated lines,
-                        // so karaoke does not switch back to the original language.
-                        if (translatedLines.size == lyricsSynced.size) {
-                            lyricsDisplaySynced = lyricsSynced.mapIndexed { index, timed ->
-                                timed.first to translatedLines[index]
-                            }
-                        } else {
-                            lyricsDisplaySynced = lyricsSynced
-                        }
-                        karaokeActiveIndex = -1
-                        karaokeLastScrollIndex = -1
-                        updateKaraokeLyrics(controller?.currentPosition ?: 0L)
-                    }
+                    (extraInfoText.parent as? ScrollView)?.scrollTo(0, 0)
                 }
             }
         }
