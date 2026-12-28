@@ -119,6 +119,8 @@ class MainActivity : AppCompatActivity() {
     private val history = LinkedHashMap<String, Track>()
     private val localLibrary = LinkedHashMap<String, Track>()
     private val AUDIO_PICK_REQUEST = 4102
+    private val STEM_SEPARATION_REQUEST = 4103
+    private var resumePlaybackAfterStem = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -649,6 +651,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { openRadioDrawer() }
         }, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(8) })
         addDrawerItem("♫  Еквалайзер") { showEqualizerDialog() }
+        addDrawerItem("🎚  Розділення треків") { openStemSeparation() }
         addDrawerItem("◷  Таймер сну") { showSleepTimerDialog() }
         addDrawerItem("♫  Моя музика") { showLocalLibrary() }
         addDrawerItem("⚙  Оформлення плеєра") { showSkinPicker() }
@@ -1647,6 +1650,23 @@ class MainActivity : AppCompatActivity() {
         try { startService(intent) } catch (e: Exception) { status.text = "Помилка еквалайзера" }
     }
 
+    private fun openStemSeparation() {
+        val activePlayer = controller
+        resumePlaybackAfterStem = activePlayer?.isPlaying == true
+        try {
+            activePlayer?.pause()
+            startActivityForResult(
+                android.content.Intent(this, StemSeparationActivity::class.java),
+                STEM_SEPARATION_REQUEST
+            )
+            closeNavigationDrawer()
+        } catch (_: Exception) {
+            if (resumePlaybackAfterStem) activePlayer?.play()
+            resumePlaybackAfterStem = false
+            Toast.makeText(this, "Не вдалося відкрити розділення треків", Toast.LENGTH_LONG).show()
+        }
+    }
+
     private fun showSleepTimerDialog() {
         val choices = arrayOf("15 хвилин", "30 хвилин", "45 хвилин", "60 хвилин", "90 хвилин")
         val minutes = intArrayOf(15, 30, 45, 60, 90)
@@ -2194,6 +2214,11 @@ class MainActivity : AppCompatActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == STEM_SEPARATION_REQUEST) {
+            if (resumePlaybackAfterStem) controller?.play()
+            resumePlaybackAfterStem = false
+            return
+        }
         if (requestCode != AUDIO_PICK_REQUEST || resultCode != RESULT_OK || data == null) return
         val uris = LinkedHashSet<Uri>()
         data.data?.let { uris.add(it) }
@@ -2778,8 +2803,16 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         // Persist the full queue and current position before stopping/releasing the service.
         if (isFinishing) {
+            // Save the playlist before clearing the live MediaSession.
             saveLastPlayback(controller)
-            try { controller?.stop() } catch (_: Exception) { }
+            try { controller?.pause() } catch (_: Exception) { }
+            try { controller?.clearMediaItems() } catch (_: Exception) { }
+            // Ask the service itself to release its MediaSession and remove the
+            // system media card. Minimizing does not enter this branch.
+            try {
+                startService(android.content.Intent(this, MusicService::class.java)
+                    .setAction(MusicService.ACTION_CLOSE_PLAYER))
+            } catch (_: Exception) { }
             controllerFuture?.let {
                 try { MediaController.releaseFuture(it) } catch (_: Exception) { }
             }
@@ -2799,9 +2832,8 @@ class MainActivity : AppCompatActivity() {
         }
         controllerFuture = null
         controller = null
-        if (isFinishing) {
-            stopService(android.content.Intent(this, MusicService::class.java))
-        }
+        // MusicService is closed explicitly from onStop with ACTION_CLOSE_PLAYER.
+        // Avoid racing stopService against that command during Activity teardown.
         progressTask?.let { progressHandler.removeCallbacks(it) }
         progressHandler.removeCallbacksAndMessages(null)
         if (::auroraVisualizer.isInitialized) auroraVisualizer.stopAnimation()

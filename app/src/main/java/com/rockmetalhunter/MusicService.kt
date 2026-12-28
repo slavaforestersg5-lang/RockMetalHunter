@@ -16,6 +16,7 @@ class MusicService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private lateinit var player: ExoPlayer
     private var equalizer: Equalizer? = null
+    private var playerReleased = false
 
     companion object {
         @Volatile var currentAudioSessionId: Int = 0
@@ -25,6 +26,7 @@ class MusicService : MediaSessionService() {
         const val ACTION_EQ_CUSTOM = "com.rockmetalhunter.EQ_CUSTOM"
         const val ACTION_SLEEP_TIMER = "com.rockmetalhunter.SLEEP_TIMER"
         const val ACTION_SLEEP_CANCEL = "com.rockmetalhunter.SLEEP_CANCEL"
+        const val ACTION_CLOSE_PLAYER = "com.rockmetalhunter.CLOSE_PLAYER"
     }
 
     private val sleepHandler = Handler(Looper.getMainLooper())
@@ -43,6 +45,10 @@ class MusicService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_CLOSE_PLAYER) {
+            closePlayerSession(startId)
+            return START_NOT_STICKY
+        }
         try {
             when (intent?.action) {
                 ACTION_EQ_PRESET -> {
@@ -89,7 +95,7 @@ class MusicService : MediaSessionService() {
                     sleepRunnable?.let { sleepHandler.removeCallbacks(it) }
                     val minutes = intent.getIntExtra("minutes", 30).coerceIn(1, 240)
                     sleepRunnable = Runnable {
-                        player.pause()
+                        try { if (!playerReleased) player.pause() } catch (_: Exception) { }
                         sleepRunnable = null
                     }
                     sleepHandler.postDelayed(sleepRunnable!!, minutes * 60_000L)
@@ -103,6 +109,18 @@ class MusicService : MediaSessionService() {
             // Device audio effects may be unavailable.
         }
         return super.onStartCommand(intent, flags, startId)
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    private fun closePlayerSession(startId: Int) {
+        // A full app close is different from minimizing: remove the active session
+        // and release every playback resource exactly once.
+        cancelSleepTimer()
+        releasePlaybackResources()
+        // Explicitly remove the foreground media notification on every close,
+        // regardless of whether a sleep timer was ever configured.
+        try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) { }
+        try { pauseAllPlayersAndStopSelf() } catch (_: Exception) { stopSelf(startId) }
     }
 
     private fun getOrCreateEqualizer(): Equalizer? {
@@ -137,40 +155,42 @@ class MusicService : MediaSessionService() {
     }
 
 
+    private fun cancelSleepTimer() {
+        sleepRunnable?.let { sleepHandler.removeCallbacks(it) }
+        sleepRunnable = null
+    }
+
+    private fun releasePlaybackResources() {
+        if (!playerReleased) {
+            try { player.pause() } catch (_: Exception) { }
+            try { player.clearMediaItems() } catch (_: Exception) { }
+            try { player.stop() } catch (_: Exception) { }
+        }
+        try { mediaSession?.release() } catch (_: Exception) { }
+        mediaSession = null
+        try { equalizer?.release() } catch (_: Exception) { }
+        equalizer = null
+        if (!playerReleased) {
+            try { player.release() } catch (_: Exception) { }
+            playerReleased = true
+        }
+        currentAudioSessionId = 0
+    }
+
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // The Activity releases its MediaController in onStop before this callback.
-        // Let Media3 stop its foreground notification and service through its
-        // supported lifecycle API; onDestroy then releases the session and player.
-        try {
-            player.pause()
-            player.clearMediaItems()
-            player.stop()
-        } catch (_: Exception) { }
-        // Explicitly tear down the session and foreground notification when the
-        // task is swiped away. The Activity may still be bound at this point.
-        try {
-            mediaSession?.release()
-        } catch (_: Exception) { }
-        mediaSession = null
-        try {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-        } catch (_: Exception) { }
+        // Cancel delayed work before releasing the player to prevent callbacks
+        // from touching an already released ExoPlayer.
+        cancelSleepTimer()
+        releasePlaybackResources()
+        try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) { }
         stopSelf()
     }
 
     override fun onDestroy() {
-        sleepRunnable?.let { sleepHandler.removeCallbacks(it) }
-        sleepRunnable = null
-        equalizer?.release()
-        equalizer = null
-        player.release()
-        currentAudioSessionId = 0
-        mediaSession?.release()
-        mediaSession = null
-        try {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-        } catch (_: Exception) { }
+        cancelSleepTimer()
+        releasePlaybackResources()
+        try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) { }
         super.onDestroy()
     }
 }
