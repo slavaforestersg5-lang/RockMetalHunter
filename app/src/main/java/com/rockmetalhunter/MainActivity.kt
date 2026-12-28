@@ -1170,7 +1170,7 @@ class MainActivity : AppCompatActivity() {
                     val encoded = URLEncoder.encode(chunk, "UTF-8")
                     // Google Translate's lightweight endpoint is the primary provider.
                     // MyMemory is retained as a fallback if Google is temporarily unavailable.
-                    try {
+                    return try {
                         val googleUrl = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=" +
                             language + "&dt=t&q=" + encoded
                         val root = JSONArray(fetchTextUrl(googleUrl))
