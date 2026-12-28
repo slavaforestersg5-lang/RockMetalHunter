@@ -1173,7 +1173,7 @@ class MainActivity : AppCompatActivity() {
                         throw IllegalStateException(response.optString("responseDetails", "Translation service error"))
                     }
                     val result = response.optJSONObject("responseData")?.optString("translatedText", "").orEmpty()
-                    android.text.Html.fromHtml(result, android.text.Html.FROM_HTML_MODE_LEGACY).toString()
+                    return android.text.Html.fromHtml(result, android.text.Html.FROM_HTML_MODE_LEGACY).toString()
                 }
                 source.split("\n").joinToString("\n") { line ->
                     if (line.isBlank()) "" else if (line.length <= 450) {
