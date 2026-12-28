@@ -1029,11 +1029,17 @@ class MainActivity : AppCompatActivity() {
         val request = ++infoRequestId
         showExtraInfoPanel("artist", "ПРО ВИКОНАВЦЯ", "Шукаю біографію, склад гурту та дискографію…", true)
         executor.execute {
-            val info = try { ArtistInfoRepository(this).load(track.artist) } catch (_: Exception) { null }
+            var lookupError: String? = null
+            val info = try {
+                ArtistInfoRepository(this).load(track.artist)
+            } catch (error: Exception) {
+                lookupError = error.message
+                null
+            }
             runOnUiThread {
                 if (request != infoRequestId || extraInfoMode != "artist") return@runOnUiThread
                 val text = if (info == null) {
-                    "Не вдалося завантажити підтверджені відомості про «${track.artist}». Перевір підключення до інтернету або точність назви."
+                    "Не вдалося отримати інформацію про «${track.artist}».\n\nПричина: ${lookupError ?: "невідома помилка джерела даних"}\n\nПеревір інтернет-з’єднання та спробуй ще раз пізніше."
                 } else buildString {
                     append(info.name)
                     if (info.disambiguation.isNotBlank()) append(" — ").append(info.disambiguation)
