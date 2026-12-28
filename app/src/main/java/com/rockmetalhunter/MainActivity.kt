@@ -94,6 +94,9 @@ class MainActivity : AppCompatActivity() {
     private var activeTrack: Track? = null
     private var extraInfoMode: String = ""
     private var lyricsOriginal: String = ""
+    private var lyricsSynced: List<Pair<Long, String>> = emptyList()
+    private var karaokeActiveIndex: Int = -1
+    private var karaokeLastScrollIndex: Int = -1
     private var lyricsTrackKey: String = ""
     private var infoRequestId: Long = 0L
     private lateinit var playerTrackTitle: TextView
@@ -843,6 +846,7 @@ class MainActivity : AppCompatActivity() {
                     val duration = p.duration
                     val position = p.currentPosition.coerceAtLeast(0L)
                     if (!userSeeking) progressBar.progress = ((position.toDouble() / duration.toDouble()) * 1000).toInt().coerceIn(0, 1000)
+                    updateKaraokeLyrics(position)
                     timeLabel.text = formatTime(position)
                     endTimeLabel.text = formatTime(duration)
                     val now = android.os.SystemClock.elapsedRealtime()
@@ -1005,6 +1009,9 @@ class MainActivity : AppCompatActivity() {
         val request = ++infoRequestId
         lyricsTrackKey = track.id
         lyricsOriginal = ""
+        lyricsSynced = emptyList()
+        karaokeActiveIndex = -1
+        karaokeLastScrollIndex = -1
         showExtraInfoPanel("lyrics", "ТЕКСТ ПІСНІ", "Шукаю текст композиції…", true)
         executor.execute {
             val lyrics = try {
@@ -1013,15 +1020,78 @@ class MainActivity : AppCompatActivity() {
                 val album = URLEncoder.encode(track.album, "UTF-8")
                 val url = "https://lrclib.net/api/get?artist_name=" + artist + "&track_name=" + title + "&album_name=" + album
                 val json = JSONObject(fetchTextUrl(url))
-                json.optString("plainLyrics", "").ifBlank { json.optString("syncedLyrics", "") }
+                val synced = json.optString("syncedLyrics", "")
+                val plain = json.optString("plainLyrics", "")
+                val parsed = parseSyncedLyrics(synced)
+                Pair(plain.ifBlank { parsed.joinToString("\\n") { it.second } }.ifBlank { synced }, parsed)
             } catch (_: Exception) { "" }
             runOnUiThread {
                 if (request != infoRequestId || extraInfoMode != "lyrics") return@runOnUiThread
-                lyricsOriginal = lyrics
-                extraInfoText.text = if (lyrics.isBlank()) {
+                lyricsOriginal = lyrics.first
+                lyricsSynced = lyrics.second
+                extraInfoText.text = if (lyricsOriginal.isBlank()) {
                     "Текст цієї композиції не знайдено у доступному каталозі. Для локальних треків перевір правильність назви та виконавця."
-                } else lyrics
+                } else lyricsOriginal
+                if (lyricsSynced.isNotEmpty()) updateKaraokeLyrics(controller?.currentPosition ?: 0L)
+                else showKaraokeUnavailableHint()
             }
+        }
+    }
+
+    private fun parseSyncedLyrics(raw: String): List<Pair<Long, String>> {
+        val result = mutableListOf<Pair<Long, String>>()
+        val pattern = Regex("\\[(\\d{1,2}):(\\d{2})(?:\\.(\\d{1,3}))?\\](.*)")
+        raw.lineSequence().forEach { line ->
+            val match = pattern.matchEntire(line.trim()) ?: return@forEach
+            val minutes = match.groupValues[1].toLongOrNull() ?: return@forEach
+            val seconds = match.groupValues[2].toLongOrNull() ?: return@forEach
+            val fraction = match.groupValues[3].padEnd(3, '0').take(3).toLongOrNull() ?: 0L
+            val text = match.groupValues[4].trim()
+            if (text.isNotBlank()) result += (minutes * 60_000L + seconds * 1_000L + fraction) to text
+        }
+        return result.sortedBy { it.first }
+    }
+
+    private fun updateKaraokeLyrics(positionMs: Long) {
+        if (extraInfoMode != "lyrics" || lyricsSynced.isEmpty() || !::extraInfoText.isInitialized) return
+        var active = -1
+        for (i in lyricsSynced.indices) {
+            if (lyricsSynced[i].first <= positionMs) active = i else break
+        }
+        if (active == karaokeActiveIndex) return
+        karaokeActiveIndex = active
+        val text = android.text.SpannableStringBuilder()
+        lyricsSynced.forEachIndexed { index, pair ->
+            val start = text.length
+            text.append(pair.second)
+            val end = text.length
+            if (index == active) {
+                text.setSpan(android.text.style.ForegroundColorSpan(0xFF07131D.toInt()), start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                text.setSpan(android.text.style.BackgroundColorSpan(0xFF68E3E8.toInt()), start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                text.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            } else {
+                text.setSpan(android.text.style.ForegroundColorSpan(0xFFE1EDF5.toInt()), start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            if (index < lyricsSynced.lastIndex) text.append("\\n")
+        }
+        extraInfoText.text = text
+        if (active >= 0 && active != karaokeLastScrollIndex) {
+            karaokeLastScrollIndex = active
+            extraInfoText.post {
+                val layout = extraInfoText.layout ?: return@post
+                val line = layout.getLineForOffset(textLineStart(active))
+                val scroll = extraInfoText.parent as? ScrollView ?: return@post
+                scroll.smoothScrollTo(0, (layout.getLineTop(line) - dp(24)).coerceAtLeast(0))
+            }
+        }
+    }
+
+    private fun textLineStart(index: Int): Int =
+        lyricsSynced.take(index).sumOf { it.second.length + 1 }
+
+    private fun showKaraokeUnavailableHint() {
+        if (lyricsOriginal.isNotBlank()) {
+            Toast.makeText(this, "Для цієї пісні знайдено текст без синхронізації караоке", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -1043,17 +1113,32 @@ class MainActivity : AppCompatActivity() {
         showExtraInfoPanel("lyrics", "ПЕРЕКЛАД • " + languageName.uppercase(), "Перекладаю текст…", true)
         executor.execute {
             val translated = try {
-                source.chunked(420).joinToString("") { chunk ->
+                val lines = source.lines()
+                val groups = mutableListOf<String>()
+                var buffer = StringBuilder()
+                lines.forEach { line ->
+                    if (buffer.isNotEmpty() && buffer.length + line.length + 1 > 420) {
+                        groups += buffer.toString()
+                        buffer = StringBuilder()
+                    }
+                    if (buffer.isNotEmpty()) buffer.append('\\n')
+                    buffer.append(line)
+                }
+                if (buffer.isNotEmpty()) groups += buffer.toString()
+                groups.joinToString("\\n") { chunk ->
                     val query = URLEncoder.encode(chunk, "UTF-8")
-                    val url = "https://api.mymemory.translated.net/get?q=" + query + "&langpair=auto%7C" + language
+                    val url = "https://api.mymemory.translated.net/get?q=" + query + "&langpair=autodetect%7C" + language
                     val response = JSONObject(fetchTextUrl(url))
+                    if (response.optInt("responseStatus", 200) != 200) {
+                        throw IllegalStateException(response.optString("responseDetails", "Translation service error"))
+                    }
                     val result = response.optJSONObject("responseData")?.optString("translatedText", "").orEmpty()
                     android.text.Html.fromHtml(result, android.text.Html.FROM_HTML_MODE_LEGACY).toString()
                 }
             } catch (_: Exception) { "" }
             runOnUiThread {
                 if (request != infoRequestId || extraInfoMode != "lyrics") return@runOnUiThread
-                extraInfoText.text = if (translated.isBlank()) "Не вдалося виконати переклад. Спробуй ще раз пізніше." else translated
+                extraInfoText.text = if (translated.isBlank()) "Не вдалося виконати переклад. Перевір з’єднання або спробуй ще раз пізніше." else translated
             }
         }
     }
