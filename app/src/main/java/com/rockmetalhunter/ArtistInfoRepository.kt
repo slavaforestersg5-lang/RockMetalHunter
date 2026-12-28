@@ -97,7 +97,14 @@ internal class ArtistInfoRepository(context: Context) {
         val id = selected.optString("id")
         if (id.isBlank()) throw IllegalStateException("Немає ідентифікатора виконавця")
 
-        val detail = getJson("https://musicbrainz.org/ws/2/artist/$id?fmt=json&inc=artist-rels+release-groups+url-rels+aliases+tags")
+        // Detail endpoint is a separate request and may be rate-limited even
+        // when artist search succeeded. Keep the result useful instead of
+        // failing the entire artist panel.
+        val detail = try {
+            getJson("https://musicbrainz.org/ws/2/artist/$id?fmt=json&inc=artist-rels+release-groups+url-rels+aliases+tags")
+        } catch (_: Exception) {
+            JSONObject().put("name", selected.optString("name", requested))
+        }
         val life = detail.optJSONObject("life-span") ?: JSONObject()
         val area = detail.optJSONObject("area") ?: detail.optJSONObject("begin-area") ?: JSONObject()
         val tags = detail.optJSONArray("tags")
