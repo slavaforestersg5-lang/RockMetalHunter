@@ -1,6 +1,8 @@
 name: Android APK
 on:
   push:
+    branches: [ "main", "feature/artist-info-and-lyrics", "feature/ukrainian-lyrics-search-improvements" ]
+  pull_request:
     branches: [ "main" ]
   workflow_dispatch:
 jobs:
