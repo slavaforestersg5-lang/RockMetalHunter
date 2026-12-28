@@ -25,6 +25,7 @@ class MusicService : MediaSessionService() {
         const val ACTION_EQ_CUSTOM = "com.rockmetalhunter.EQ_CUSTOM"
         const val ACTION_SLEEP_TIMER = "com.rockmetalhunter.SLEEP_TIMER"
         const val ACTION_SLEEP_CANCEL = "com.rockmetalhunter.SLEEP_CANCEL"
+        const val ACTION_CLOSE_APP = "com.rockmetalhunter.CLOSE_APP"
     }
 
     private val sleepHandler = Handler(Looper.getMainLooper())
@@ -98,6 +99,7 @@ class MusicService : MediaSessionService() {
                     sleepRunnable?.let { sleepHandler.removeCallbacks(it) }
                     sleepRunnable = null
                 }
+                ACTION_CLOSE_APP -> closePlaybackAndService()
             }
         } catch (_: Exception) {
             // Device audio effects may be unavailable.
@@ -137,18 +139,12 @@ class MusicService : MediaSessionService() {
     }
 
 
-    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-    override fun onTaskRemoved(rootIntent: Intent?) {
-        // The Activity releases its MediaController in onStop before this callback.
-        // Let Media3 stop its foreground notification and service through its
-        // supported lifecycle API; onDestroy then releases the session and player.
+    private fun closePlaybackAndService() {
         try {
             player.pause()
             player.clearMediaItems()
             player.stop()
         } catch (_: Exception) { }
-        // Explicitly tear down the session and foreground notification when the
-        // task is swiped away. The Activity may still be bound at this point.
         try {
             mediaSession?.release()
         } catch (_: Exception) { }
@@ -157,6 +153,12 @@ class MusicService : MediaSessionService() {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } catch (_: Exception) { }
         stopSelf()
+    }
+
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Removing the task from Recents is an explicit full-close action.
+        closePlaybackAndService()
     }
 
     override fun onDestroy() {
