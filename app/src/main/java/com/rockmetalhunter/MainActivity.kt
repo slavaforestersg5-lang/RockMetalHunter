@@ -1335,8 +1335,10 @@ class MainActivity : AppCompatActivity() {
                                 val clean = android.text.Html.fromHtml(
                                     candidate, android.text.Html.FROM_HTML_MODE_LEGACY
                                 ).toString().trim()
-                                if (clean.isNotBlank() && !clean.equals(trimmed, ignoreCase = true) &&
-                                    !isAlreadyUkrainian(clean)) return clean
+                                // A valid Ukrainian translation will normally satisfy
+                                // isAlreadyUkrainian(); do not reject it for being Ukrainian.
+                                // Only reject blank or unchanged responses from the fallback.
+                                if (clean.isNotBlank() && !clean.equals(trimmed, ignoreCase = true)) return clean
                             }
                             lastError = IllegalStateException(
                                 "MyMemory ($memorySource→uk) повернув оригінал або порожній результат"
