@@ -27,7 +27,7 @@ internal class ArtistInfoRepository(context: Context) {
     )
 
     private val appContext = context.applicationContext
-    private val prefs = appContext.getSharedPreferences("artist_info_cache", Context.MODE_PRIVATE)
+    private val prefs = appContext.getSharedPreferences("artist_info_cache_v2", Context.MODE_PRIVATE)
 
     companion object {
         @Volatile private var lastMusicBrainzRequestAt = 0L
@@ -36,7 +36,7 @@ internal class ArtistInfoRepository(context: Context) {
     fun load(artistName: String): ArtistInfo {
         val requested = artistName.trim()
         require(requested.isNotBlank()) { "Не вказано назву виконавця" }
-        val cacheKey = "artist_" + requested.lowercase(Locale.ROOT).hashCode()
+        val cacheKey = "artist_v2_" + requested.lowercase(Locale.ROOT).hashCode()
         prefs.getString(cacheKey, null)?.let {
             try { return fromJson(JSONObject(it)) } catch (_: Exception) { }
         }
