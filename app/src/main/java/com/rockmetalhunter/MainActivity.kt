@@ -2780,6 +2780,12 @@ class MainActivity : AppCompatActivity() {
         if (isFinishing) {
             saveLastPlayback(controller)
             try { controller?.stop() } catch (_: Exception) { }
+            // Tell the service the Activity is finishing, not merely minimized.
+            try {
+                startService(android.content.Intent(this, MusicService::class.java).apply {
+                    action = MusicService.ACTION_CLOSE_APP
+                })
+            } catch (_: Exception) { }
             controllerFuture?.let {
                 try { MediaController.releaseFuture(it) } catch (_: Exception) { }
             }
@@ -2799,9 +2805,6 @@ class MainActivity : AppCompatActivity() {
         }
         controllerFuture = null
         controller = null
-        if (isFinishing) {
-            stopService(android.content.Intent(this, MusicService::class.java))
-        }
         progressTask?.let { progressHandler.removeCallbacks(it) }
         progressHandler.removeCallbacksAndMessages(null)
         if (::auroraVisualizer.isInitialized) auroraVisualizer.stopAnimation()
