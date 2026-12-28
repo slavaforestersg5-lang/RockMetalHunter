@@ -2975,9 +2975,8 @@ class MainActivity : AppCompatActivity() {
                 if (artwork.isNotBlank()) {
                     val result = artwork.replace("100x100bb", "600x600bb")
                     runOnUiThread {
+                        rememberArtworkForTrack(track, result)
                         if (requestId == coverRequestId) loadCover(result)
-                        localLibrary[track.id] = track.copy(artwork = result)
-                        saveLocalLibrary()
                     }
                 } else runOnUiThread {
                     if (requestId == coverRequestId) status.text = "Обкладинку не знайдено для ${track.artist} — ${track.name}"
@@ -2985,6 +2984,34 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Exception) {
                 runOnUiThread { if (requestId == coverRequestId) status.text = "Помилка пошуку обкладинки. Перевір інтернет." }
             }
+        }
+    }
+
+
+    // Keep a discovered cover attached to every in-memory copy of the track.
+    // This prevents repeat network lookups when the user revisits a queue, favorite,
+    // history item, or the restored last-playback session.
+    private fun rememberArtworkForTrack(track: Track, artwork: String) {
+        fun withArtwork(items: List<Track>): List<Track> =
+            items.map { if (it.id == track.id) it.copy(artwork = artwork) else it }
+
+        currentTracks = withArtwork(currentTracks)
+        playbackQueue = withArtwork(playbackQueue)
+        if (favorites.containsKey(track.id)) {
+            favorites[track.id] = favorites[track.id]?.copy(artwork = artwork) ?: track.copy(artwork = artwork)
+            saveFavorites()
+        }
+        if (history.containsKey(track.id)) {
+            history[track.id] = history[track.id]?.copy(artwork = artwork) ?: track.copy(artwork = artwork)
+            saveHistory()
+        }
+        if (localLibrary.containsKey(track.id)) {
+            localLibrary[track.id] = localLibrary[track.id]?.copy(artwork = artwork) ?: track.copy(artwork = artwork)
+            saveLocalLibrary()
+        }
+        if (activeTrack?.id == track.id) {
+            activeTrack = activeTrack?.copy(artwork = artwork)
+            saveLastPlayback(p = controller, trackOverride = activeTrack)
         }
     }
 
