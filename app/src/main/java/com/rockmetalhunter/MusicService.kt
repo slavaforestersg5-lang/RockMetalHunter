@@ -114,9 +114,20 @@ class MusicService : MediaSessionService() {
     private fun closePlayerSession(startId: Int) {
         // A full app close is different from minimizing: remove the active session
         // so Android 11/Xiaomi no longer pins its media card in the notification shade.
+        // Do not keep an idle-player media card after an explicit app close.
+        // Media3's default mode intentionally keeps a card after STOP/ERROR.
+        try {
+            setShowNotificationForIdlePlayer(
+                MediaSessionService.SHOW_NOTIFICATION_FOR_IDLE_PLAYER_NEVER
+            )
+        } catch (_: Exception) { }
         try { player.pause() } catch (_: Exception) { }
         try { player.clearMediaItems() } catch (_: Exception) { }
         try { player.stop() } catch (_: Exception) { }
+        // Ask Media3's own notification manager to cancel its notification and
+        // leave foreground mode (stopForeground alone does not clear its cached card).
+        try { triggerNotificationUpdate() } catch (_: Exception) { }
+        try { pauseAllPlayersAndStopSelf() } catch (_: Exception) { stopSelf(startId) }
         try { mediaSession?.release() } catch (_: Exception) { }
         mediaSession = null
         try { equalizer?.release() } catch (_: Exception) { }
@@ -126,8 +137,6 @@ class MusicService : MediaSessionService() {
             playerReleased = true
             currentAudioSessionId = 0
         }
-        try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) { }
-        stopSelf(startId)
     }
 
     private fun getOrCreateEqualizer(): Equalizer? {
