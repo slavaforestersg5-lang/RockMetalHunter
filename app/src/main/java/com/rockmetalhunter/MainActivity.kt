@@ -1306,27 +1306,44 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
 
-                    // MyMemory does not reliably support the "autodetect" language pair.
-                    // Use the detected source code and a short request size instead.
-                    try {
-                        val memoryAddress = "https://api.mymemory.translated.net/get?q=" + encoded +
-                            "&langpair=" + sourceLanguage + "%7Cuk"
-                        val response = JSONObject(fetchTextUrl(memoryAddress))
-                        val status = response.optInt("responseStatus", 200)
-                        if (status != 200) {
-                            throw IllegalStateException(
-                                response.optString("responseDetails", "MyMemory HTTP/API status $status")
+                    // MyMemory may mis-detect short lyrics or return the source unchanged.
+                    // Try likely language pairs in sequence and accept only a real translation.
+                    val memoryLanguages = listOf(sourceLanguage, "en", "ru", "pl", "de", "fr").distinct()
+                    for (memorySource in memoryLanguages) {
+                        try {
+                            val memoryAddress = "https://api.mymemory.translated.net/get?q=" + encoded +
+                                "&langpair=" + memorySource + "%7Cuk"
+                            val response = JSONObject(fetchTextUrl(memoryAddress))
+                            val status = response.optInt("responseStatus", 200)
+                            if (status != 200) {
+                                throw IllegalStateException(
+                                    response.optString("responseDetails", "MyMemory API status $status")
+                                )
+                            }
+                            val responseData = response.optJSONObject("responseData")
+                            val candidates = mutableListOf<String>()
+                            responseData?.optString("translatedText", "")?.let { candidates += it }
+                            val matches = response.optJSONArray("matches")
+                            if (matches != null) {
+                                for (i in 0 until matches.length()) {
+                                    val match = matches.optJSONObject(i) ?: continue
+                                    val candidate = match.optString("translation", "")
+                                    if (candidate.isNotBlank()) candidates += candidate
+                                }
+                            }
+                            for (candidate in candidates) {
+                                val clean = android.text.Html.fromHtml(
+                                    candidate, android.text.Html.FROM_HTML_MODE_LEGACY
+                                ).toString().trim()
+                                if (clean.isNotBlank() && !clean.equals(trimmed, ignoreCase = true) &&
+                                    !isAlreadyUkrainian(clean)) return clean
+                            }
+                            lastError = IllegalStateException(
+                                "MyMemory ($memorySource→uk) повернув оригінал або порожній результат"
                             )
+                        } catch (error: Exception) {
+                            lastError = error
                         }
-                        val rawResult = response.optJSONObject("responseData")
-                            ?.optString("translatedText", "").orEmpty()
-                        val clean = android.text.Html.fromHtml(
-                            rawResult, android.text.Html.FROM_HTML_MODE_LEGACY
-                        ).toString().trim()
-                        if (clean.isNotBlank() && !clean.equals(trimmed, ignoreCase = true)) return clean
-                        throw IllegalStateException("MyMemory повернув оригінал замість перекладу")
-                    } catch (error: Exception) {
-                        lastError = error
                     }
 
                     throw IllegalStateException(
@@ -1338,11 +1355,11 @@ class MainActivity : AppCompatActivity() {
                 fun splitLongLine(line: String): List<String> {
                     // Keep requests short: public translation services reject or throttle
                     // long lyric lines and biography paragraphs inconsistently.
-                    if (line.length <= 420) return listOf(line)
+                    if (line.length <= 300) return listOf(line)
                     val parts = mutableListOf<String>()
                     val current = StringBuilder()
                     line.split(Regex("\\s+")).forEach { word ->
-                        if (current.isNotEmpty() && current.length + word.length + 1 > 420) {
+                        if (current.isNotEmpty() && current.length + word.length + 1 > 300) {
                             parts += current.toString()
                             current.setLength(0)
                         }
@@ -1409,8 +1426,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun fetchTextUrl(address: String): String {
         val connection = (URL(address).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 9000
-            readTimeout = 12000
+            connectTimeout = 15000
+            readTimeout = 20000
             requestMethod = "GET"
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", "RockMetalHunter/1.0 (Android music player)")
@@ -1418,7 +1435,14 @@ class MainActivity : AppCompatActivity() {
         }
         try {
             val code = connection.responseCode
-            if (code !in 200..299) throw IllegalStateException("HTTP " + code)
+            if (code !in 200..299) {
+                val detail = try {
+                    (connection.errorStream ?: connection.inputStream).bufferedReader().use { it.readText() }
+                } catch (_: Exception) { "" }
+                throw IllegalStateException(
+                    "HTTP $code" + if (detail.isNotBlank()) ": " + detail.take(180) else ""
+                )
+            }
             return connection.inputStream.bufferedReader().use { it.readText() }
         } finally { connection.disconnect() }
     }
