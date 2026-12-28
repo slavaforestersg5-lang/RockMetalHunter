@@ -1091,7 +1091,7 @@ class MainActivity : AppCompatActivity() {
             } else {
                 text.setSpan(android.text.style.ForegroundColorSpan(0xFFE1EDF5.toInt()), lineStart, lineEnd, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
-            if (index < lyricsSynced.lastIndex) text.append("\\n")
+            if (index < lyricsSynced.lastIndex) text.append("\n")
         }
         extraInfoText.text = text
         if (active >= 0 && active != karaokeLastScrollIndex) {
@@ -1136,7 +1136,7 @@ class MainActivity : AppCompatActivity() {
             val translated = try {
                 // Translate paragraph by paragraph so blank lines, verse/chorus
                 // separation, headings and the artist biography layout survive.
-                source.split("\\n\\n").joinToString("\\n\\n") { paragraph ->
+                source.split("\n\n").joinToString("\n\n") { paragraph ->
                     if (paragraph.isBlank()) "" else {
                         val query = URLEncoder.encode(paragraph, "UTF-8")
                         val url = "https://api.mymemory.translated.net/get?q=" + query + "&langpair=autodetect%7C" + language
