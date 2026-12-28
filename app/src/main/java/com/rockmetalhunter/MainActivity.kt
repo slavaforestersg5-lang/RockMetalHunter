@@ -1515,13 +1515,7 @@ class MainActivity : AppCompatActivity() {
                         addToHistory(track)
                         playbackQueue = tracks.toList()
                         pendingQueueIds.clear()
-                        val queue = playbackQueue.map { item ->
-                            MediaItem.Builder()
-                                .setMediaId(item.id)
-                                .setUri(item.preview)
-                                .setMediaMetadata(MediaMetadata.Builder().setTitle(item.name).setArtist(item.artist).setAlbumTitle(item.album).setArtworkUri(if (item.artwork.isNotBlank()) Uri.parse(item.artwork) else null).build())
-                                .build()
-                        }
+                        val queue = playbackQueue.map { item -> buildTrackMediaItem(item) }
                         val startIndex = tracks.indexOf(track).coerceAtLeast(0)
                         p.setMediaItems(queue, startIndex, 0L)
                         // Save the complete queue immediately; don't wait for the 5-second ticker.
@@ -1576,18 +1570,7 @@ class MainActivity : AppCompatActivity() {
                     try {
                         // Put manual queue items directly after the current track and
                         // after any items already added manually.
-                        val mediaItem = MediaItem.Builder()
-                            .setMediaId(track.id)
-                            .setUri(track.preview)
-                            .setMediaMetadata(
-                                MediaMetadata.Builder()
-                                    .setTitle(track.name)
-                                    .setArtist(track.artist)
-                                    .setAlbumTitle(track.album)
-                                    .setArtworkUri(if (track.artwork.isNotBlank()) Uri.parse(track.artwork) else null)
-                                    .build()
-                            )
-                            .build()
+                        val mediaItem = buildTrackMediaItem(track)
                         if (p.mediaItemCount == 0) {
                             p.setMediaItem(mediaItem)
                             p.prepare()
@@ -1825,6 +1808,53 @@ class MainActivity : AppCompatActivity() {
         catch (_: Exception) { Toast.makeText(this, "Не вдалося відкрити вибір файлів", Toast.LENGTH_SHORT).show() }
     }
 
+
+    // Give Media3 an explicit extractor hint for files selected through Android's
+    // Storage Access Framework. Some document providers return a generic MIME type,
+    // which can make valid WAV/MP3 files fail format sniffing.
+    private fun audioMimeTypeForTrack(track: Track): String? {
+        if (!track.id.startsWith("local:")) return null
+        val uri = Uri.parse(track.preview)
+        val providerMime = try { contentResolver.getType(uri)?.lowercase(java.util.Locale.ROOT) } catch (_: Exception) { null }
+        val displayName = try {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0).orEmpty() else ""
+            }
+        } catch (_: Exception) { "" }
+        val extension = displayName.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT)
+            .ifBlank { uri.lastPathSegment.orEmpty().substringAfterLast('.', "").lowercase(java.util.Locale.ROOT) }
+        val inferred = when (extension) {
+            "wav", "wave" -> "audio/wav"
+            "mp3" -> "audio/mpeg"
+            "m4a", "m4b", "mp4" -> "audio/mp4"
+            "aac" -> "audio/aac"
+            "flac" -> "audio/flac"
+            "ogg", "oga", "opus" -> "audio/ogg"
+            else -> null
+        }
+        val mime = providerMime?.takeIf { it.startsWith("audio/") && it != "audio/*" }
+            ?: inferred
+        return when (mime) {
+            "audio/x-wav", "audio/wave", "audio/vnd.wave" -> "audio/wav"
+            "audio/mp3", "audio/x-mp3" -> "audio/mpeg"
+            else -> mime
+        }
+    }
+
+    private fun buildTrackMediaItem(track: Track): MediaItem {
+        val metadata = MediaMetadata.Builder()
+            .setTitle(track.name)
+            .setArtist(track.artist)
+            .setAlbumTitle(track.album)
+            .apply { if (track.artwork.isNotBlank()) setArtworkUri(Uri.parse(track.artwork)) }
+            .build()
+        return MediaItem.Builder()
+            .setMediaId(track.id)
+            .setUri(track.preview)
+            .apply { audioMimeTypeForTrack(track)?.let { setMimeType(it) } }
+            .setMediaMetadata(metadata)
+            .build()
+    }
 
     private fun readLocalTrack(uri: Uri, displayName: String): Track {
         var title = displayName.substringBeforeLast('.', displayName).trim().ifBlank { displayName }
@@ -2469,19 +2499,7 @@ class MainActivity : AppCompatActivity() {
             // Keep the original source list and current position, not just a single MediaItem.
             playbackQueue = restoredQueue.toList()
             currentTracks = restoredQueue.toList()
-            val mediaItems = restoredQueue.map { track ->
-                val metadata = MediaMetadata.Builder()
-                    .setTitle(track.name)
-                    .setArtist(track.artist)
-                    .setAlbumTitle(track.album)
-                    .apply { if (track.artwork.isNotBlank()) setArtworkUri(Uri.parse(track.artwork)) }
-                    .build()
-                MediaItem.Builder()
-                    .setMediaId(track.id)
-                    .setUri(track.preview)
-                    .setMediaMetadata(metadata)
-                    .build()
-            }
+            val mediaItems = restoredQueue.map { track -> buildTrackMediaItem(track) }
             p.setMediaItems(mediaItems, restoredIndex, position)
             p.prepare()
             nowPlaying.text = "ОСТАННІЙ ТРЕК"
