@@ -470,18 +470,29 @@ class StemSeparationActivity : AppCompatActivity() {
 
     private fun chooseExportFormat(file: File) {
         AlertDialog.Builder(this).setTitle("Формат збереження")
-            .setItems(arrayOf("WAV — без втрати якості", "M4A (AAC) — із вибором бітрейту")) { _, which ->
-                if (which == 0) {
-                    pendingExportFormat = "wav"
-                    chooseExportSampleRate(file)
-                } else {
-                    val rates = intArrayOf(128_000, 192_000, 256_000, 320_000)
-                    AlertDialog.Builder(this).setTitle("Бітрейт AAC")
-                        .setItems(arrayOf("128 кбіт/с", "192 кбіт/с", "256 кбіт/с", "320 кбіт/с")) { _, rateIndex ->
-                            pendingAacBitrate = rates[rateIndex]
-                            pendingExportFormat = "aac"
-                            chooseExportSampleRate(file)
-                        }.setNegativeButton("Назад", null).show()
+            .setItems(arrayOf(
+                "WAV — без втрати якості",
+                "M4A (AAC) — із вибором бітрейту",
+                "MP3 — 320 кбіт/с (найвища якість)"
+            )) { _, which ->
+                when (which) {
+                    0 -> {
+                        pendingExportFormat = "wav"
+                        chooseExportSampleRate(file)
+                    }
+                    1 -> {
+                        val rates = intArrayOf(128_000, 192_000, 256_000, 320_000)
+                        AlertDialog.Builder(this).setTitle("Бітрейт AAC")
+                            .setItems(arrayOf("128 кбіт/с", "192 кбіт/с", "256 кбіт/с", "320 кбіт/с")) { _, rateIndex ->
+                                pendingAacBitrate = rates[rateIndex]
+                                pendingExportFormat = "aac"
+                                chooseExportSampleRate(file)
+                            }.setNegativeButton("Назад", null).show()
+                    }
+                    2 -> {
+                        pendingExportFormat = "mp3"
+                        chooseExportSampleRate(file)
+                    }
                 }
             }.setNegativeButton("Скасувати", null).show()
     }
@@ -490,10 +501,11 @@ class StemSeparationActivity : AppCompatActivity() {
         AlertDialog.Builder(this).setTitle("Частота дискретизації")
             .setItems(arrayOf("44,1 кГц — стандартна якість", "48 кГц — висока частота")) { _, index ->
                 pendingSampleRate = if (index == 0) 44100 else 48000
-                if (pendingExportFormat == "aac")
-                    startStemExport(file, "audio/mp4", ".m4a")
-                else
-                    startStemExport(file, "audio/wav", ".wav")
+                when (pendingExportFormat) {
+                    "aac" -> startStemExport(file, "audio/mp4", ".m4a")
+                    "mp3" -> startStemExport(file, "audio/mpeg", ".mp3")
+                    else -> startStemExport(file, "audio/wav", ".wav")
+                }
             }.setNegativeButton("Скасувати", null).show()
     }
 
@@ -571,6 +583,7 @@ class StemSeparationActivity : AppCompatActivity() {
         worker.execute {
             val converted = File.createTempFile("stem-rate-", ".wav", cacheDir).apply { delete() }
             val encoded = File.createTempFile("stem-aac-", ".m4a", cacheDir).apply { delete() }
+            val encodedMp3 = File.createTempFile("stem-mp3-", ".mp3", cacheDir).apply { delete() }
             var stage = "підготовка аудіо"
             try {
                 val sourceRate = readWavSampleRate(source)
@@ -580,20 +593,33 @@ class StemSeparationActivity : AppCompatActivity() {
                     converted
                 } else source
 
-                if (format == "aac") {
-                    stage = "кодування M4A/AAC"
-                    encodeWavToAac(exportSource, encoded, bitrate)
-                    stage = "запис M4A у вибране місце"
-                    copyFileToDocument(encoded, destination)
-                } else {
-                    stage = "запис WAV у вибране місце"
-                    copyFileToDocument(exportSource, destination)
+                when (format) {
+                    "aac" -> {
+                        stage = "кодування M4A/AAC"
+                        encodeWavToAac(exportSource, encoded, bitrate)
+                        stage = "запис M4A у вибране місце"
+                        copyFileToDocument(encoded, destination)
+                    }
+                    "mp3" -> {
+                        stage = "кодування MP3 LAME 320 кбіт/с"
+                        LameMp3Encoder.encodeWavToMp3(exportSource, encodedMp3, 320)
+                        stage = "запис MP3 у вибране місце"
+                        copyFileToDocument(encodedMp3, destination)
+                    }
+                    else -> {
+                        stage = "запис WAV у вибране місце"
+                        copyFileToDocument(exportSource, destination)
+                    }
                 }
 
                 handler.post {
                     val rateLabel = if (targetRate == 48000) "48 кГц" else "44,1 кГц"
-                    Toast.makeText(this, "Збережено • $rateLabel" +
-                        if (format == "aac") " • M4A/AAC" else " • WAV", Toast.LENGTH_LONG).show()
+                    val formatLabel = when (format) {
+                        "aac" -> "M4A/AAC"
+                        "mp3" -> "MP3 320 кбіт/с"
+                        else -> "WAV"
+                    }
+                    Toast.makeText(this, "Збережено • $rateLabel • $formatLabel", Toast.LENGTH_LONG).show()
                 }
             } catch (e: Exception) {
                 val reason = e.message?.takeIf { it.isNotBlank() } ?: e.javaClass.simpleName
@@ -603,6 +629,7 @@ class StemSeparationActivity : AppCompatActivity() {
             } finally {
                 converted.delete()
                 encoded.delete()
+                encodedMp3.delete()
                 quickTemp?.delete()
                 pendingExportFile = null
             }
