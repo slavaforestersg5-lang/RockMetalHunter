@@ -375,40 +375,8 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(1), 0, dp(1), 0)
         }
         coverViewport.addView(coverImage, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
-        coverRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-        }
-        fun sideInfoButton(label: String, description: String, action: () -> Unit): Button = Button(this).apply {
-            text = label
-            textSize = if (label == "i") 25f else 21f
-            typeface = android.graphics.Typeface.create("sans-serif-black", android.graphics.Typeface.BOLD)
-            isAllCaps = false
-            minWidth = 0
-            minHeight = 0
-            setPadding(0, 0, 0, 0)
-            stateListAnimator = null
-            contentDescription = description
-            setTextColor(0xFFEAFBFF.toInt())
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                setColor(0xFF142638.toInt())
-                setStroke(dp(1), 0xFF4A91A5.toInt())
-            }
-            setOnClickListener { action() }
-        }
-        val artistInfoButton = sideInfoButton("i", "Інформація про виконавця") {
-            if (extraInfoPanel.visibility == View.VISIBLE && extraInfoMode == "artist") hideExtraInfoPanel()
-            else showArtistInfoPanel()
-        }
-        val lyricsButton = sideInfoButton("T", "Текст пісні та переклад") {
-            if (extraInfoPanel.visibility == View.VISIBLE && extraInfoMode == "lyrics") hideExtraInfoPanel()
-            else showLyricsPanel()
-        }
-        coverRow.addView(artistInfoButton, LinearLayout.LayoutParams(dp(42), dp(42)).apply { rightMargin = dp(5) })
-        coverRow.addView(coverViewport, LinearLayout.LayoutParams(0, -1, 1f))
-        coverRow.addView(lyricsButton, LinearLayout.LayoutParams(dp(42), dp(42)).apply { leftMargin = dp(5) })
-        playerPanel.addView(coverRow, LinearLayout.LayoutParams(-1, dp(compactCoverHeight)).apply {
+        // Keep album artwork at its original full width and height.
+        playerPanel.addView(coverViewport, LinearLayout.LayoutParams(-1, dp(compactCoverHeight)).apply {
             leftMargin = 0; rightMargin = 0; bottomMargin = dp(2)
         })
         extraInfoPanel = LinearLayout(this).apply {
@@ -515,6 +483,49 @@ class MainActivity : AppCompatActivity() {
         }
         progressBar.progressTintList = android.content.res.ColorStateList.valueOf(0xFF68E3E8.toInt())
         progressBar.thumbTintList = android.content.res.ColorStateList.valueOf(0xFFC2A6FF.toInt())
+        fun compactPlayerAction(label: String, description: String, action: () -> Unit): Button = Button(this).apply {
+            text = label
+            textSize = if (label == "ⓘ") 17f else 16f
+            typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+            isAllCaps = false
+            minWidth = 0
+            minHeight = 0
+            setPadding(0, 0, 0, 0)
+            stateListAnimator = null
+            elevation = dp(2).toFloat()
+            contentDescription = description
+            setTextColor(0xFFEAFBFF.toInt())
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(0xFF142638.toInt())
+                setStroke(dp(1), 0xFF4A91A5.toInt())
+            }
+            setOnClickListener {
+                animate().scaleX(0.88f).scaleY(0.88f).setDuration(75).withEndAction {
+                    animate().scaleX(1f).scaleY(1f).setDuration(150).start()
+                }.start()
+                action()
+            }
+        }
+        val infoLyricsRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(12), 0, dp(12), 0)
+        }
+        val artistInfoButton = compactPlayerAction("ⓘ", "Інформація про виконавця") {
+            if (extraInfoPanel.visibility == View.VISIBLE && extraInfoMode == "artist") hideExtraInfoPanel()
+            else showArtistInfoPanel()
+        }
+        val lyricsButton = compactPlayerAction("T", "Текст пісні та переклад") {
+            if (extraInfoPanel.visibility == View.VISIBLE && extraInfoMode == "lyrics") hideExtraInfoPanel()
+            else showLyricsPanel()
+        }
+        infoLyricsRow.addView(artistInfoButton, LinearLayout.LayoutParams(dp(32), dp(32)))
+        infoLyricsRow.addView(View(this), LinearLayout.LayoutParams(0, dp(1), 1f))
+        infoLyricsRow.addView(lyricsButton, LinearLayout.LayoutParams(dp(32), dp(32)))
+        playerPanel.addView(infoLyricsRow, LinearLayout.LayoutParams(-1, dp(34)).apply {
+            leftMargin = dp(2); rightMargin = dp(2); bottomMargin = dp(1)
+        })
         val timeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -928,9 +939,6 @@ class MainActivity : AppCompatActivity() {
         if (!::extraInfoPanel.isInitialized) return
         extraInfoPanel.visibility = View.GONE
         extraInfoPanel.layoutParams = extraInfoPanel.layoutParams.apply { height = dp(0) }
-        if (::coverRow.isInitialized) coverRow.layoutParams = coverRow.layoutParams.apply {
-            height = (resources.configuration.screenHeightDp * 0.42f).toInt().coerceIn(210, 350)
-        }
         extraInfoMode = ""
     }
 
@@ -942,10 +950,6 @@ class MainActivity : AppCompatActivity() {
         translateLyricsButton.visibility = if (showTranslation) View.VISIBLE else View.GONE
         extraInfoPanel.visibility = View.VISIBLE
         extraInfoPanel.layoutParams = extraInfoPanel.layoutParams.apply { height = dp(148) }
-        if (::coverRow.isInitialized) {
-            val fullHeight = (resources.configuration.screenHeightDp * 0.42f).toInt().coerceIn(210, 350)
-            coverRow.layoutParams = coverRow.layoutParams.apply { height = (fullHeight - dp(148)).coerceAtLeast(dp(145)) }
-        }
         extraInfoText.post { (extraInfoText.parent as? ScrollView)?.scrollTo(0, 0) }
     }
 
