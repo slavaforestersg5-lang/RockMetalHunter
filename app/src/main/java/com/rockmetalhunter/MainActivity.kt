@@ -1376,25 +1376,44 @@ class MainActivity : AppCompatActivity() {
                 var translatedChunks = 0
                 var failedChunks = 0
                 val errors = mutableListOf<String>()
+
+                // Do not send every lyric line as a separate HTTP request.
+                // Translation providers throttle bursts of short requests, and
+                // short lines are difficult for automatic language detection.
+                // Group adjacent lines into moderate blocks while preserving
+                // verse/chorus line breaks.
+                val sourceBlocks = mutableListOf<String>()
+                val pendingBlock = StringBuilder()
                 source.lineSequence().forEach { line ->
-                    if (output.isNotEmpty()) output.append('\n')
-                    if (line.isBlank() || isAlreadyUkrainian(line)) {
-                        output.append(line)
-                    } else {
-                        val translatedLine = StringBuilder()
-                        splitLongLine(line).forEachIndexed { index, part ->
-                            try {
-                                if (index > 0) translatedLine.append(' ')
-                                translatedLine.append(translateChunk(part))
-                                translatedChunks++
-                            } catch (error: Exception) {
-                                failedChunks++
-                                if (errors.size < 3) errors.add(error.localizedMessage ?: "помилка перекладу")
-                                if (index > 0) translatedLine.append(' ')
-                                translatedLine.append(part)
-                            }
+                    val pieces = if (line.length > 1600) splitLongLine(line) else listOf(line)
+                    pieces.forEach { piece ->
+                        val extraLength = piece.length + if (pendingBlock.isNotEmpty()) 1 else 0
+                        if (pendingBlock.isNotEmpty() && pendingBlock.length + extraLength > 1600) {
+                            sourceBlocks += pendingBlock.toString()
+                            pendingBlock.setLength(0)
                         }
-                        output.append(translatedLine)
+                        if (pendingBlock.isNotEmpty()) pendingBlock.append('\n')
+                        pendingBlock.append(piece)
+                    }
+                }
+                if (pendingBlock.isNotEmpty()) sourceBlocks += pendingBlock.toString()
+
+                sourceBlocks.forEach { block ->
+                    if (block.isBlank() || isAlreadyUkrainian(block)) {
+                        if (output.isNotEmpty()) output.append('\n')
+                        output.append(block)
+                    } else {
+                        try {
+                            val translatedBlock = translateChunk(block)
+                            if (output.isNotEmpty()) output.append('\n')
+                            output.append(translatedBlock)
+                            translatedChunks++
+                        } catch (error: Exception) {
+                            failedChunks++
+                            if (errors.size < 3) errors.add(error.localizedMessage ?: "помилка перекладу")
+                            if (output.isNotEmpty()) output.append('\n')
+                            output.append(block)
+                        }
                     }
                 }
                 if (translatedChunks == 0 && failedChunks > 0) {
