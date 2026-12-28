@@ -1832,11 +1832,16 @@ class MainActivity : AppCompatActivity() {
             "ogg", "oga", "opus" -> "audio/ogg"
             else -> null
         }
-        val mime = providerMime?.takeIf { it.startsWith("audio/") && it != "audio/*" }
-            ?: inferred
+        // The document provider may report a generic or stale MIME type for
+        // ACTION_CREATE_DOCUMENT exports. The actual file extension is the
+        // reliable format signal for our own WAV/MP3/M4A exports, so prefer it.
+        val mime = inferred ?: providerMime?.takeIf {
+            it.startsWith("audio/") && it != "audio/*"
+        }
         return when (mime) {
             "audio/x-wav", "audio/wave", "audio/vnd.wave" -> "audio/wav"
             "audio/mp3", "audio/x-mp3" -> "audio/mpeg"
+            "audio/x-m4a" -> "audio/mp4"
             else -> mime
         }
     }
