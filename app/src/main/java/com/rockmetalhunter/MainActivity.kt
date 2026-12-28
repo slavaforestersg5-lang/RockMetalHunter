@@ -654,6 +654,7 @@ class MainActivity : AppCompatActivity() {
         addDrawerItem("🎚  Розділення треків") { openStemSeparation() }
         addDrawerItem("◷  Таймер сну") { showSleepTimerDialog() }
         addDrawerItem("♫  Моя музика") { showLocalLibrary() }
+        addDrawerItem("ℹ  Інформація про гурт") { showArtistInfoDialog() }
         addDrawerItem("⚙  Оформлення плеєра") { showSkinPicker() }
         drawer.translationX = -drawerWidth.toFloat()
         root.addView(drawer, FrameLayout.LayoutParams(drawerWidth, -1, Gravity.START))
@@ -1622,6 +1623,75 @@ class MainActivity : AppCompatActivity() {
                 bottomMargin = dp(9)
             }
             results.addView(row, params)
+        }
+    }
+
+    private fun showArtistInfoDialog() {
+        val currentArtist = controller?.currentMediaItem?.mediaMetadata?.artist?.toString().orEmpty()
+            .takeUnless { it.isBlank() || it.startsWith("📻") }
+        val artistName = currentArtist ?: searchInput.text.toString().trim()
+        if (artistName.isBlank()) {
+            Toast.makeText(this, "Спочатку запусти трек гурту або введи його назву в пошук", Toast.LENGTH_LONG).show()
+            return
+        }
+
+        val content = TextView(this).apply {
+            text = "Шукаю перевірені відомості про «$artistName»…"
+            textSize = 14f
+            setTextColor(0xFFEAF2F8.toInt())
+            setPadding(dp(16), dp(12), dp(16), dp(16))
+            setTextIsSelectable(true)
+        }
+        val scroll = ScrollView(this).apply {
+            addView(content, ViewGroup.LayoutParams(-1, -2))
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Інформація про виконавця")
+            .setView(scroll)
+            .setPositiveButton("Закрити", null)
+            .create()
+        dialog.show()
+
+        thumbnailExecutor.execute {
+            try {
+                val info = ArtistInfoRepository(this).load(artistName)
+                val details = buildString {
+                    append(info.name)
+                    if (info.disambiguation.isNotBlank()) append(" — ").append(info.disambiguation)
+                    append("\\n\\n")
+                    append("БІОГРАФІЯ ТА ІСТОРІЯ\\n")
+                    if (info.biography.isNotBlank()) {
+                        append(info.biography)
+                        if (info.biographyLanguage != "uk") append("\\n(Мова джерела: не українська)")
+                    } else append("Україномовну біографію не знайдено.")
+                    append("\\n\\n")
+                    append("ПОХОДЖЕННЯ\\n")
+                    val origin = listOf(info.country, info.founded.take(4).takeIf { it.isNotBlank() }?.let { "засновано $it" })
+                        .filterNotNull().filter { it.isNotBlank() }
+                    append(origin.joinToString(" • ").ifBlank { "Дані відсутні" })
+                    if (info.ended.isNotBlank()) append("\\nДіяльність завершено: ").append(info.ended.take(4))
+                    append("\\n\\n")
+                    append("ЖАНРИ ТА СТИЛІ\\n")
+                    append(info.genres.joinToString(", ").ifBlank { "Дані відсутні" })
+                    append("\\n\\n")
+                    append("УЧАСНИКИ / ЗВ’ЯЗКИ ГУРТУ\\n")
+                    append(info.members.joinToString("\\n").ifBlank { "Підтверджений склад у джерелі не зазначено." })
+                    append("\\n\\n")
+                    append("АЛЬБОМИ ТА EP\\n")
+                    append(info.albums.joinToString("\\n").ifBlank { "Дискографію не знайдено." })
+                    append("\\n\\n")
+                    append("Джерела: MusicBrainz та українська Вікіпедія. Дані можуть бути неповними.")
+                }
+                runOnUiThread {
+                    if (!isFinishing && dialog.isShowing) content.text = details
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    if (!isFinishing && dialog.isShowing) {
+                        content.text = "Не вдалося завантажити інформацію.\\n\\n${error.localizedMessage ?: "Перевір підключення до інтернету та точність назви гурту."}"
+                    }
+                }
+            }
         }
     }
 
