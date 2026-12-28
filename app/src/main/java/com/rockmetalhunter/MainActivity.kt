@@ -1007,13 +1007,13 @@ class MainActivity : AppCompatActivity() {
         // Keep the main window geometry unchanged. Only the artwork is reduced.
         val compactHeight = (coverExpandedHeightPx - dp(148)).coerceAtLeast(dp(120))
         animateCoverHeight(compactHeight)
-        extraInfoPanel.post {
-            if (extraInfoPanel.visibility != View.VISIBLE) return@post
-            val seekRowTop = playbackTimeRow?.top ?: return@post
+        extraInfoPanel.postDelayed({
+            if (extraInfoPanel.visibility != View.VISIBLE) return@postDelayed
+            val seekRowTop = playbackTimeRow?.top ?: return@postDelayed
             val availableHeight = (seekRowTop - extraInfoPanel.top - dp(4)).coerceAtLeast(dp(120))
             extraInfoPanel.layoutParams = extraInfoPanel.layoutParams.apply { height = availableHeight }
             extraInfoText.post { (extraInfoText.parent as? ScrollView)?.scrollTo(0, 0) }
-        }
+        }, 240L)
     }
 
     private fun showArtistInfoPanel() {
@@ -1038,7 +1038,10 @@ class MainActivity : AppCompatActivity() {
                     append(info.name)
                     if (info.disambiguation.isNotBlank()) append(" — ").append(info.disambiguation)
                     append("\n\nБІОГРАФІЯ ТА ІСТОРІЯ\n")
-                    append(info.biography.ifBlank { "Статтю українською мовою не знайдено." })
+                    append(info.biography.ifBlank { "Біографію не знайдено у доступних джерелах." })
+                    if (info.biographyLanguage == "en" && info.biography.isNotBlank()) {
+                        append("\n\nБіографія знайдена англійською. Натисни «Українською», щоб перекласти її.")
+                    }
                     append("\n\nПОХОДЖЕННЯ ТА ДАТИ\n")
                     val origin = listOf(
                         info.country.takeIf { it.isNotBlank() },
@@ -1244,29 +1247,39 @@ class MainActivity : AppCompatActivity() {
             val translated = try {
                 fun translateChunk(chunk: String): String {
                     val encoded = URLEncoder.encode(chunk, "UTF-8")
-                    // Google Translate's lightweight endpoint is the primary provider.
-                    // MyMemory is retained as a fallback if Google is temporarily unavailable.
-                    return try {
-                        val googleUrl = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=" +
-                            language + "&dt=t&q=" + encoded
+                    fun google(sourceLanguage: String): String {
+                        val googleUrl = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=" +
+                            sourceLanguage + "&tl=uk&dt=t&q=" + encoded
                         val root = JSONArray(fetchTextUrl(googleUrl))
-                        val segments = root.optJSONArray(0) ?: throw IllegalStateException("Порожня відповідь перекладача")
+                        val segments = root.optJSONArray(0) ?: throw IllegalStateException("Порожня відповідь Google Translate")
                         val result = StringBuilder()
                         for (i in 0 until segments.length()) {
                             val segment = segments.optJSONArray(i) ?: continue
                             result.append(segment.optString(0))
                         }
-                        result.toString().ifBlank { throw IllegalStateException("Перекладач не повернув текст") }
-                    } catch (googleError: Exception) {
-                        val memoryUrl = "https://api.mymemory.translated.net/get?q=" + encoded +
-                            "&langpair=autodetect%7C" + language
-                        val response = JSONObject(fetchTextUrl(memoryUrl))
-                        if (response.optInt("responseStatus", 200) != 200) {
-                            throw IllegalStateException(response.optString("responseDetails", "Помилка MyMemory"), googleError)
+                        return result.toString().ifBlank { throw IllegalStateException("Google Translate не повернув переклад") }
+                    }
+                    try {
+                        google("auto")
+                    } catch (autoError: Exception) {
+                        try {
+                            // Explicit English retry helps when automatic language
+                            // detection misidentifies short lyric lines.
+                            google("en")
+                        } catch (englishError: Exception) {
+                            val memoryUrl = "https://api.mymemory.translated.net/get?q=" + encoded +
+                                "&langpair=en%7Cuk"
+                            val response = JSONObject(fetchTextUrl(memoryUrl))
+                            if (response.optInt("responseStatus", 200) != 200) {
+                                throw IllegalStateException(
+                                    response.optString("responseDetails", "Помилка резервного перекладача"),
+                                    englishError
+                                )
+                            }
+                            val result = response.optJSONObject("responseData")?.optString("translatedText", "").orEmpty()
+                            android.text.Html.fromHtml(result, android.text.Html.FROM_HTML_MODE_LEGACY)
+                                .toString().ifBlank { throw IllegalStateException("Сервіси перекладу не повернули текст", autoError) }
                         }
-                        val result = response.optJSONObject("responseData")?.optString("translatedText", "").orEmpty()
-                        android.text.Html.fromHtml(result, android.text.Html.FROM_HTML_MODE_LEGACY)
-                            .toString().ifBlank { throw IllegalStateException("Обидва сервіси не повернули переклад", googleError) }
                     }
                 }
 
