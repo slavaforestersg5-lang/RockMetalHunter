@@ -111,6 +111,7 @@ class MusicService : MediaSessionService() {
         return super.onStartCommand(intent, flags, startId)
     }
 
+    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun closePlayerSession(startId: Int) {
         // A full app close is different from minimizing: remove the active session
         // so Android 11/Xiaomi no longer pins its media card in the notification shade.
