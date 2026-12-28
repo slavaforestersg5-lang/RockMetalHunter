@@ -41,28 +41,42 @@ internal class ArtistInfoRepository(context: Context) {
             try { return fromJson(JSONObject(it)) } catch (_: Exception) { }
         }
 
-        val query = URLEncoder.encode("artist:\"$requested\"", "UTF-8")
-        val search = getJson("https://musicbrainz.org/ws/2/artist/?query=$query&fmt=json&limit=10")
-        val candidates = search.optJSONArray("artists") ?: throw IllegalStateException("MusicBrainz не повернув виконавця")
         val normalizedRequest = normalize(requested)
-        var chosen: JSONObject? = null
-        var best = -1
-        for (i in 0 until candidates.length()) {
-            val item = candidates.optJSONObject(i) ?: continue
-            val name = item.optString("name")
-            val score = when {
-                normalize(name) == normalizedRequest -> 100
-                normalize(name).contains(normalizedRequest) || normalizedRequest.contains(normalize(name)) -> 75
-                else -> tokenScore(normalizedRequest, normalize(name))
+        fun bestCandidate(response: JSONObject): Pair<JSONObject?, Int> {
+            val candidates = response.optJSONArray("artists") ?: return null to -1
+            var candidate: JSONObject? = null
+            var candidateScore = -1
+            for (i in 0 until candidates.length()) {
+                val item = candidates.optJSONObject(i) ?: continue
+                val normalizedName = normalize(item.optString("name"))
+                var score = when {
+                    normalizedName == normalizedRequest -> 100
+                    normalizedName.contains(normalizedRequest) || normalizedRequest.contains(normalizedName) -> 76
+                    else -> tokenScore(normalizedRequest, normalizedName)
+                }
+                // When names are close, prefer a band/group over an unrelated solo artist.
+                if (item.optString("type").equals("Group", true)) score += 5
+                if (score > candidateScore) { candidateScore = score; candidate = item }
             }
-            if (score > best) { best = score; chosen = item }
+            return candidate to candidateScore
         }
-        val selected = chosen ?: throw IllegalStateException("Гурт не знайдено")
-        if (best < 65) throw IllegalStateException("Не вдалося надійно визначити гурт. Уточни назву.")
+        val exactQuery = URLEncoder.encode("artist:\"$requested\"", "UTF-8")
+        var selectedPair = bestCandidate(
+            getJson("https://musicbrainz.org/ws/2/artist/?query=$exactQuery&fmt=json&limit=10")
+        )
+        if (selectedPair.second < 65) {
+            val broadQuery = URLEncoder.encode(requested, "UTF-8")
+            val broadPair = bestCandidate(
+                getJson("https://musicbrainz.org/ws/2/artist/?query=$broadQuery&fmt=json&limit=15")
+            )
+            if (broadPair.second > selectedPair.second) selectedPair = broadPair
+        }
+        val selected = selectedPair.first ?: throw IllegalStateException("Виконавця не знайдено")
+        if (selectedPair.second < 65) throw IllegalStateException("Не вдалося надійно визначити гурт. Уточни назву.")
         val id = selected.optString("id")
         if (id.isBlank()) throw IllegalStateException("Немає ідентифікатора виконавця")
 
-        val detail = getJson("https://musicbrainz.org/ws/2/artist/$id?fmt=json&inc=artist-rels+release-groups+url-rels")
+        val detail = getJson("https://musicbrainz.org/ws/2/artist/$id?fmt=json&inc=artist-rels+release-groups+url-rels+aliases")
         val life = detail.optJSONObject("life-span") ?: JSONObject()
         val area = detail.optJSONObject("area") ?: detail.optJSONObject("begin-area") ?: JSONObject()
         val tags = detail.optJSONArray("tags")
