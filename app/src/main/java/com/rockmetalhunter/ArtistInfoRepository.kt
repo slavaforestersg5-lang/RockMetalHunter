@@ -29,6 +29,10 @@ internal class ArtistInfoRepository(context: Context) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences("artist_info_cache", Context.MODE_PRIVATE)
 
+    companion object {
+        @Volatile private var lastMusicBrainzRequestAt = 0L
+    }
+
     fun load(artistName: String): ArtistInfo {
         val requested = artistName.trim()
         require(requested.isNotBlank()) { "Не вказано назву виконавця" }
@@ -77,9 +81,30 @@ internal class ArtistInfoRepository(context: Context) {
             val target = relation.optJSONObject("artist") ?: continue
             val targetName = target.optString("name").trim()
             if (targetName.isBlank()) continue
-            val role = relation.optString("type").ifBlank { "Учасник" }
-            val direction = relation.optString("direction")
-            val line = if (direction == "backward") "$targetName — $role" else "$targetName — $role"
+            val attributes = relation.optJSONArray("attributes")
+            val translatedAttributes = mutableListOf<String>()
+            if (attributes != null) for (attributeIndex in 0 until attributes.length()) {
+                val raw = attributes.optString(attributeIndex)
+                val translated = when (raw.lowercase(Locale.ROOT)) {
+                    "vocals", "lead vocals", "screaming", "growling" -> "вокал"
+                    "guitar", "electric guitar", "acoustic guitar" -> "гітара"
+                    "bass", "bass guitar" -> "бас-гітара"
+                    "drums", "percussion" -> "ударні"
+                    "keyboards", "piano", "synthesizer" -> "клавішні"
+                    else -> raw
+                }
+                if (translated.isNotBlank()) translatedAttributes.add(translated)
+            }
+            val role = translatedAttributes.distinct().joinToString(", ").ifBlank { "учасник гурту" }
+            val begin = relation.optString("begin").take(4)
+            val end = relation.optString("end").take(4)
+            val period = when {
+                begin.isNotBlank() && end.isNotBlank() -> " ($begin–$end)"
+                begin.isNotBlank() -> " (з $begin)"
+                end.isNotBlank() -> " (до $end)"
+                else -> ""
+            }
+            val line = "$targetName — $role$period"
             if (!members.contains(line)) members.add(line)
         }
         val albums = mutableListOf<Pair<String, String>>()
@@ -143,6 +168,14 @@ internal class ArtistInfoRepository(context: Context) {
     }
 
     private fun getJson(address: String): JSONObject {
+        if (address.contains("musicbrainz.org")) {
+            synchronized(ArtistInfoRepository::class.java) {
+                val now = System.currentTimeMillis()
+                val wait = 1100L - (now - lastMusicBrainzRequestAt)
+                if (wait > 0L) Thread.sleep(wait)
+                lastMusicBrainzRequestAt = System.currentTimeMillis()
+            }
+        }
         val connection = (URL(address).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
             connectTimeout = 9000
