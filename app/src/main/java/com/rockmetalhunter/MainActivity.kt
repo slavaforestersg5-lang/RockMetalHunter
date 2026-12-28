@@ -3588,7 +3588,11 @@ class MainActivity : AppCompatActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 731 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
-            if (::auroraVisualizer.isInitialized) auroraVisualizer.attachToAudioSession(MusicService.currentAudioSessionId)
+            if (::auroraVisualizer.isInitialized) {
+                auroraVisualizer.attachToAudioSession(MusicService.currentAudioSessionId)
+                auroraVisualizer.setPlaying(controller?.isPlaying == true)
+            }
+            if (::coverFallbackVisualizer.isInitialized) coverFallbackVisualizer.setPlaying(controller?.isPlaying == true)
         }
     }
 
