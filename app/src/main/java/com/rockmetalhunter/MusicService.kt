@@ -197,17 +197,26 @@ class MusicService : MediaSessionService() {
     override fun onDestroy() {
         sleepRunnable?.let { sleepHandler.removeCallbacks(it) }
         sleepRunnable = null
-        equalizer?.release()
+        // Release the session before its player so Android no longer sees an
+        // active media session while the service is being destroyed with its task.
+        try {
+            mediaSession?.release()
+        } catch (_: Exception) { }
+        mediaSession = null
+        try {
+            equalizer?.release()
+        } catch (_: Exception) { }
         equalizer = null
         if (!playerReleased) {
             try { player.release() } catch (_: Exception) { }
             playerReleased = true
         }
         currentAudioSessionId = 0
-        mediaSession?.release()
-        mediaSession = null
         try {
             stopForeground(STOP_FOREGROUND_REMOVE)
+        } catch (_: Exception) { }
+        try {
+            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancelAll()
         } catch (_: Exception) { }
         super.onDestroy()
     }
