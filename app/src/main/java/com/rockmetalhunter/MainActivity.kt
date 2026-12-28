@@ -87,6 +87,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var repeatButton: Button
     private lateinit var coverImage: ImageView
     private lateinit var coverFallbackVisualizer: TunnelVisualizerView
+    private var selectedVisualization = "tunnel"
     private lateinit var coverViewport: FrameLayout
     private var coverExpandedHeightPx: Int = 0
     private var coverHeightAnimator: android.animation.ValueAnimator? = null
@@ -149,6 +150,7 @@ class MainActivity : AppCompatActivity() {
         // Scale the complete player layout to the available phone viewport.
         uiScale = minOf(screenWidthDp / 393f, screenHeightDp / 850f).coerceIn(0.68f, 1.0f)
         selectedSkin = getSharedPreferences("rockmetal", MODE_PRIVATE).getInt("player_skin", 4).coerceIn(0, skins.lastIndex)
+        selectedVisualization = getSharedPreferences("rockmetal", MODE_PRIVATE).getString("player_visualization", "tunnel") ?: "tunnel"
         loadFavorites()
         loadHistory()
         loadLocalLibrary()
@@ -387,6 +389,7 @@ class MainActivity : AppCompatActivity() {
         coverViewport.addView(coverImage, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         coverFallbackVisualizer = TunnelVisualizerView(this).apply {
             visibility = View.GONE
+            setMode(selectedVisualization)
             setPlaying(false)
         }
         coverViewport.addView(coverFallbackVisualizer, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
@@ -789,6 +792,7 @@ class MainActivity : AppCompatActivity() {
         addDrawerItem("◷  Таймер сну") { showSleepTimerDialog() }
         addDrawerItem("♫  Моя музика") { showLocalLibrary() }
         addDrawerItem("⚙  Оформлення плеєра") { showSkinPicker() }
+        addDrawerItem("✦  Візуалізація") { showVisualizationPicker() }
         drawer.translationX = -drawerWidth.toFloat()
         root.addView(drawer, FrameLayout.LayoutParams(drawerWidth, -1, Gravity.START))
         navigationDrawer = drawer
@@ -3487,6 +3491,27 @@ class MainActivity : AppCompatActivity() {
                 applySkin()
                 dialog.dismiss()
                 Toast.makeText(this, "Скін: ${skins[which].name}", Toast.LENGTH_SHORT).show()
+            }
+            .setNegativeButton("ЗАКРИТИ", null)
+            .show()
+    }
+
+    private fun showVisualizationPicker() {
+        val modes = arrayOf("Політ крізь тунель", "Aurora — хвилі", "Spectrum — спектр", "Pulse — імпульси", "Particles — частинки", "Автоматично: обкладинка / тунель")
+        val values = arrayOf("tunnel", "aurora", "spectrum", "pulse", "particles", "auto")
+        val current = values.indexOf(selectedVisualization).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle("Візуалізація обкладинки")
+            .setSingleChoiceItems(modes, current) { dialog, which ->
+                selectedVisualization = values[which]
+                getSharedPreferences("rockmetal", MODE_PRIVATE).edit()
+                    .putString("player_visualization", selectedVisualization).apply()
+                if (::coverFallbackVisualizer.isInitialized) {
+                    coverFallbackVisualizer.setMode(selectedVisualization)
+                    coverFallbackVisualizer.resetMotion()
+                }
+                dialog.dismiss()
+                Toast.makeText(this, "Візуалізація: ${modes[which]}", Toast.LENGTH_SHORT).show()
             }
             .setNegativeButton("ЗАКРИТИ", null)
             .show()
