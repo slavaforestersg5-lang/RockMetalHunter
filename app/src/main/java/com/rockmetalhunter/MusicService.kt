@@ -99,7 +99,10 @@ class MusicService : MediaSessionService() {
                     sleepRunnable?.let { sleepHandler.removeCallbacks(it) }
                     sleepRunnable = null
                 }
-                ACTION_CLOSE_APP -> closePlaybackAndService()
+                ACTION_CLOSE_APP -> {
+                    closePlaybackAndService()
+                    return START_NOT_STICKY
+                }
             }
         } catch (_: Exception) {
             // Device audio effects may be unavailable.
