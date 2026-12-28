@@ -990,37 +990,58 @@ class MainActivity : AppCompatActivity() {
                 item.mediaMetadata.artist?.toString().orEmpty(), item.localConfiguration?.uri?.toString().orEmpty(),
                 item.mediaMetadata.artworkUri?.toString().orEmpty(), item.mediaMetadata.albumTitle?.toString().orEmpty())
         }
-        if (track == null || track.artist.isBlank()) {
+        if (track == null || track.artist.isBlank() || track.artist.startsWith("📻")) {
             showExtraInfoPanel("artist", "ПРО ВИКОНАВЦЯ", "Спочатку запусти композицію з інформацією про виконавця.", false)
             return
         }
         val request = ++infoRequestId
-        showExtraInfoPanel("artist", "ПРО ВИКОНАВЦЯ", "Завантажую біографію, історію гурту та дискографію…", true)
+        showExtraInfoPanel("artist", "ПРО ВИКОНАВЦЯ", "Шукаю біографію, склад гурту та дискографію…", false)
         executor.execute {
-            val details = try {
-                fetchWikipediaArtistInfo(track.artist, "uk").ifBlank { fetchWikipediaArtistInfo(track.artist, "en") }
-            } catch (_: Exception) { "" }
+            val info = try { ArtistInfoRepository(this).load(track.artist) } catch (_: Exception) { null }
             runOnUiThread {
                 if (request != infoRequestId || extraInfoMode != "artist") return@runOnUiThread
-                val text = if (details.isBlank()) {
-                    "Не вдалося знайти статтю про «" + track.artist + "». Перевір назву виконавця або спробуй пізніше."
-                } else {
-                    track.artist + "\n\n" + details + "\n\nДжерело: Wikipedia. Склад гурту, учасники та альбоми відображаються настільки повно, наскільки вони описані у статті."
+                val text = if (info == null) {
+                    "Не вдалося завантажити підтверджені відомості про «${track.artist}». Перевір підключення до інтернету або точність назви."
+                } else buildString {
+                    append(info.name)
+                    if (info.disambiguation.isNotBlank()) append(" — ").append(info.disambiguation)
+                    append("\n\nБІОГРАФІЯ ТА ІСТОРІЯ\n")
+                    append(info.biography.ifBlank { "Статтю українською мовою не знайдено." })
+                    append("\n\nПОХОДЖЕННЯ ТА ДАТИ\n")
+                    val origin = listOf(
+                        info.country.takeIf { it.isNotBlank() },
+                        info.founded.take(4).takeIf { it.isNotBlank() }?.let { "засновано $it" }
+                    ).filterNotNull()
+                    append(origin.joinToString(" • ").ifBlank { "Дані не вказані" })
+                    if (info.ended.isNotBlank()) append("\nЗавершення діяльності: ").append(info.ended.take(4))
+                    append("\n\nЖАНРИ ТА СТИЛІ\n")
+                    val translatedGenres = info.genres.map { genre ->
+                        when (genre.lowercase()) {
+                            "heavy metal" -> "хеві-метал"
+                            "death metal" -> "дез-метал"
+                            "black metal" -> "блек-метал"
+                            "power metal" -> "павер-метал"
+                            "thrash metal" -> "треш-метал"
+                            "hard rock" -> "хард-рок"
+                            "alternative rock" -> "альтернативний рок"
+                            "progressive metal" -> "прогресивний метал"
+                            "metalcore" -> "металкор"
+                            "nu metal" -> "ню-метал"
+                            "doom metal" -> "дум-метал"
+                            else -> genre
+                        }
+                    }
+                    append(translatedGenres.joinToString(", ").ifBlank { "Дані не вказані" })
+                    append("\n\nУЧАСНИКИ ТА СКЛАД ГУРТУ\n")
+                    append(info.members.joinToString("\n").ifBlank { "Підтверджені дані про склад не знайдено." })
+                    append("\n\nАЛЬБОМИ ТА EP\n")
+                    append(info.albums.joinToString("\n").ifBlank { "Дискографію не знайдено." })
+                    append("\n\nДжерела: MusicBrainz та українська Вікіпедія. Дані можуть бути неповними.")
                 }
                 artistInfoOriginal = text
                 extraInfoText.text = text
             }
         }
-    }
-
-    private fun fetchWikipediaArtistInfo(artist: String, language: String): String {
-        val title = URLEncoder.encode(artist, "UTF-8").replace("+", "%20")
-        val url = "https://" + language + ".wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&exsectionformat=plain&redirects=1&format=json&titles=" + title
-        val root = JSONObject(fetchTextUrl(url))
-        val pages = root.optJSONObject("query")?.optJSONObject("pages") ?: return ""
-        val keys = pages.keys()
-        if (!keys.hasNext()) return ""
-        return pages.optJSONObject(keys.next())?.optString("extract", "").orEmpty()
     }
 
     private fun showLyricsPanel() {
