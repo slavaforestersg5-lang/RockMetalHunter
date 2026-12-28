@@ -2803,8 +2803,16 @@ class MainActivity : AppCompatActivity() {
     override fun onStop() {
         // Persist the full queue and current position before stopping/releasing the service.
         if (isFinishing) {
+            // Save the playlist before clearing the live MediaSession.
             saveLastPlayback(controller)
-            try { controller?.stop() } catch (_: Exception) { }
+            try { controller?.pause() } catch (_: Exception) { }
+            try { controller?.clearMediaItems() } catch (_: Exception) { }
+            // Ask the service itself to release its MediaSession and remove the
+            // system media card. Minimizing does not enter this branch.
+            try {
+                startService(android.content.Intent(this, MusicService::class.java)
+                    .setAction(MusicService.ACTION_CLOSE_PLAYER))
+            } catch (_: Exception) { }
             controllerFuture?.let {
                 try { MediaController.releaseFuture(it) } catch (_: Exception) { }
             }
