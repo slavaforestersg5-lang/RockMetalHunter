@@ -61,22 +61,43 @@ internal class ArtistInfoRepository(context: Context) {
             return candidate to candidateScore
         }
         val exactQuery = URLEncoder.encode("artist:\"$requested\"", "UTF-8")
-        var selectedPair = bestCandidate(
-            getJson("https://musicbrainz.org/ws/2/artist/?query=$exactQuery&fmt=json&limit=10")
-        )
-        if (selectedPair.second < 65) {
-            val broadQuery = URLEncoder.encode(requested, "UTF-8")
-            val broadPair = bestCandidate(
-                getJson("https://musicbrainz.org/ws/2/artist/?query=$broadQuery&fmt=json&limit=15")
+        var lookupFailure: Exception? = null
+        var selectedPair: Pair<JSONObject?, Int> = null to -1
+        try {
+            selectedPair = bestCandidate(
+                getJson("https://musicbrainz.org/ws/2/artist/?query=$exactQuery&fmt=json&limit=10")
             )
-            if (broadPair.second > selectedPair.second) selectedPair = broadPair
+            if (selectedPair.second < 65) {
+                val broadQuery = URLEncoder.encode(requested, "UTF-8")
+                val broadPair = bestCandidate(
+                    getJson("https://musicbrainz.org/ws/2/artist/?query=$broadQuery&fmt=json&limit=20")
+                )
+                if (broadPair.second > selectedPair.second) selectedPair = broadPair
+            }
+        } catch (error: Exception) {
+            lookupFailure = error
         }
-        val selected = selectedPair.first ?: throw IllegalStateException("Виконавця не знайдено")
-        if (selectedPair.second < 65) throw IllegalStateException("Не вдалося надійно визначити гурт. Уточни назву.")
+        val selected = selectedPair.first
+        if (selected == null || selectedPair.second < 65) {
+            val wikipedia = try { loadWikipediaByName(requested) } catch (_: Exception) { "" to "" }
+            if (wikipedia.first.isNotBlank()) {
+                val fallback = ArtistInfo(
+                    name = requested, disambiguation = "", country = "", founded = "", ended = "",
+                    genres = emptyList(), members = emptyList(), albums = emptyList(),
+                    biography = wikipedia.first, biographyLanguage = wikipedia.second
+                )
+                prefs.edit().putString(cacheKey, toJson(fallback).toString()).apply()
+                return fallback
+            }
+            if (lookupFailure != null) {
+                throw IllegalStateException("Джерело MusicBrainz тимчасово недоступне: ${lookupFailure.message}", lookupFailure)
+            }
+            throw IllegalStateException("Гурт «$requested» не знайдено у доступних музичних базах.")
+        }
         val id = selected.optString("id")
         if (id.isBlank()) throw IllegalStateException("Немає ідентифікатора виконавця")
 
-        val detail = getJson("https://musicbrainz.org/ws/2/artist/$id?fmt=json&inc=artist-rels+release-groups+url-rels+aliases")
+        val detail = getJson("https://musicbrainz.org/ws/2/artist/$id?fmt=json&inc=artist-rels+release-groups+url-rels+aliases+tags")
         val life = detail.optJSONObject("life-span") ?: JSONObject()
         val area = detail.optJSONObject("area") ?: detail.optJSONObject("begin-area") ?: JSONObject()
         val tags = detail.optJSONArray("tags")
@@ -152,6 +173,17 @@ internal class ArtistInfoRepository(context: Context) {
         return info
     }
 
+    private fun loadWikipediaByName(name: String): Pair<String, String> {
+        val terms = listOf(name, "$name band", "$name гурт").distinct()
+        for (language in listOf("uk", "en")) {
+            try {
+                val found = findWikipediaExtract(language, name, terms)
+                if (found.isNotBlank()) return found to language
+            } catch (_: Exception) { }
+        }
+        return "" to ""
+    }
+
     private fun loadUkrainianWikipedia(name: String, detail: JSONObject): Pair<String, String> {
         val relations = detail.optJSONArray("relations")
         val linkedTitles = mutableListOf<String>()
@@ -223,28 +255,43 @@ internal class ArtistInfoRepository(context: Context) {
     }
 
     private fun getJson(address: String): JSONObject {
-        if (address.contains("musicbrainz.org")) {
-            synchronized(ArtistInfoRepository::class.java) {
-                val now = System.currentTimeMillis()
-                val wait = 1100L - (now - lastMusicBrainzRequestAt)
-                if (wait > 0L) Thread.sleep(wait)
-                lastMusicBrainzRequestAt = System.currentTimeMillis()
+        var lastError: Exception? = null
+        for (attempt in 0..2) {
+            if (address.contains("musicbrainz.org")) {
+                synchronized(ArtistInfoRepository::class.java) {
+                    val now = System.currentTimeMillis()
+                    val wait = 1150L - (now - lastMusicBrainzRequestAt)
+                    if (wait > 0L) Thread.sleep(wait)
+                    lastMusicBrainzRequestAt = System.currentTimeMillis()
+                }
             }
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL(address).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
+                    connectTimeout = 12000
+                    readTimeout = 12000
+                    setRequestProperty("User-Agent", "RockMetalHunter/1.6 (https://github.com/slavaforestersg5-lang/RockMetalHunter)")
+                    setRequestProperty("Accept", "application/json")
+                    instanceFollowRedirects = true
+                }
+                val status = connection.responseCode
+                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+                val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+                if (status in 200..299) return JSONObject(body)
+                val failure = IllegalStateException("Помилка джерела даних: HTTP $status")
+                if (status != 429 && status != 502 && status != 503 && status != 504) throw failure
+                lastError = failure
+            } catch (error: Exception) {
+                lastError = error
+                val retryable = error.message.orEmpty().let { it.contains("HTTP 429") || it.contains("HTTP 502") || it.contains("HTTP 503") || it.contains("HTTP 504") }
+                if (error is IllegalStateException && !retryable) throw error
+            } finally {
+                connection?.disconnect()
+            }
+            if (attempt < 2) Thread.sleep(900L * (attempt + 1))
         }
-        val connection = (URL(address).openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 9000
-            readTimeout = 9000
-            setRequestProperty("User-Agent", "RockMetalHunter/1.6 (Android; artist information)")
-            setRequestProperty("Accept", "application/json")
-            instanceFollowRedirects = true
-        }
-        return try {
-            val stream = if (connection.responseCode in 200..299) connection.inputStream else connection.errorStream
-            val body = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
-            if (connection.responseCode !in 200..299) throw IllegalStateException("Помилка джерела даних: HTTP ${connection.responseCode}")
-            JSONObject(body)
-        } finally { connection.disconnect() }
+        throw IllegalStateException("Не вдалося отримати відповідь від музичної бази після повторних спроб: ${lastError?.message}", lastError)
     }
 
     private fun normalize(value: String): String = value.lowercase(Locale.ROOT)
