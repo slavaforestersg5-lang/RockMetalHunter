@@ -1023,8 +1023,8 @@ class MainActivity : AppCompatActivity() {
                 val synced = json.optString("syncedLyrics", "")
                 val plain = json.optString("plainLyrics", "")
                 val parsed = parseSyncedLyrics(synced)
-                Pair(plain.ifBlank { parsed.joinToString("\\n") { it.second } }.ifBlank { synced }, parsed)
-            } catch (_: Exception) { "" }
+                Pair(plain.ifBlank { parsed.joinToString("\n") { it.second } }.ifBlank { synced }, parsed)
+            } catch (_: Exception) { Pair("", emptyList<Pair<Long, String>>()) }
             runOnUiThread {
                 if (request != infoRequestId || extraInfoMode != "lyrics") return@runOnUiThread
                 lyricsOriginal = lyrics.first
@@ -1072,7 +1072,7 @@ class MainActivity : AppCompatActivity() {
             } else {
                 text.setSpan(android.text.style.ForegroundColorSpan(0xFFE1EDF5.toInt()), start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
-            if (index < lyricsSynced.lastIndex) text.append("\\n")
+            if (index < lyricsSynced.lastIndex) text.append("\n")
         }
         extraInfoText.text = text
         if (active >= 0 && active != karaokeLastScrollIndex) {
@@ -1121,11 +1121,11 @@ class MainActivity : AppCompatActivity() {
                         groups += buffer.toString()
                         buffer = StringBuilder()
                     }
-                    if (buffer.isNotEmpty()) buffer.append('\\n')
+                    if (buffer.isNotEmpty()) buffer.append('\n')
                     buffer.append(line)
                 }
                 if (buffer.isNotEmpty()) groups += buffer.toString()
-                groups.joinToString("\\n") { chunk ->
+                groups.joinToString("\n") { chunk ->
                     val query = URLEncoder.encode(chunk, "UTF-8")
                     val url = "https://api.mymemory.translated.net/get?q=" + query + "&langpair=autodetect%7C" + language
                     val response = JSONObject(fetchTextUrl(url))
