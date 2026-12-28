@@ -989,13 +989,33 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun fetchWikipediaArtistInfo(artist: String, language: String): String {
-        val title = URLEncoder.encode(artist, "UTF-8").replace("+", "%20")
-        val url = "https://" + language + ".wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&exsectionformat=plain&redirects=1&format=json&titles=" + title
-        val root = JSONObject(fetchTextUrl(url))
-        val pages = root.optJSONObject("query")?.optJSONObject("pages") ?: return ""
-        val keys = pages.keys()
-        if (!keys.hasNext()) return ""
-        return pages.optJSONObject(keys.next())?.optString("extract", "").orEmpty()
+        fun extractForTitle(title: String): String {
+            val encoded = URLEncoder.encode(title, "UTF-8").replace("+", "%20")
+            val url = "https://" + language + ".wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&exsectionformat=plain&redirects=1&format=json&titles=" + encoded
+            val root = JSONObject(fetchTextUrl(url))
+            val pages = root.optJSONObject("query")?.optJSONObject("pages") ?: return ""
+            val keys = pages.keys()
+            if (!keys.hasNext()) return ""
+            return pages.optJSONObject(keys.next())?.optString("extract", "").orEmpty()
+        }
+
+        // First try an exact title, then search Wikipedia instead of failing on
+        // punctuation, aliases, transliteration, or a slightly different article title.
+        val exact = try { extractForTitle(artist) } catch (_: Exception) { "" }
+        if (exact.isNotBlank()) return exact
+
+        val query = URLEncoder.encode(artist, "UTF-8").replace("+", "%20")
+        val searchUrl = "https://" + language + ".wikipedia.org/w/api.php?action=query&list=search&srsearch=" +
+            query + "&srlimit=5&format=json"
+        val root = JSONObject(fetchTextUrl(searchUrl))
+        val results = root.optJSONObject("query")?.optJSONArray("search") ?: return ""
+        for (i in 0 until results.length()) {
+            val title = results.optJSONObject(i)?.optString("title", "").orEmpty()
+            if (title.isBlank()) continue
+            val extract = try { extractForTitle(title) } catch (_: Exception) { "" }
+            if (extract.isNotBlank()) return extract
+        }
+        return ""
     }
 
     private fun showLyricsPanel() {
@@ -1019,17 +1039,7 @@ class MainActivity : AppCompatActivity() {
         karaokeLastScrollIndex = -1
         showExtraInfoPanel("lyrics", "ТЕКСТ ПІСНІ", "Шукаю текст композиції…", true)
         executor.execute {
-            val lyrics = try {
-                val artist = URLEncoder.encode(track.artist, "UTF-8")
-                val title = URLEncoder.encode(track.name, "UTF-8")
-                val album = URLEncoder.encode(track.album, "UTF-8")
-                val url = "https://lrclib.net/api/get?artist_name=" + artist + "&track_name=" + title + "&album_name=" + album
-                val json = JSONObject(fetchTextUrl(url))
-                val synced = json.optString("syncedLyrics", "")
-                val plain = json.optString("plainLyrics", "")
-                val parsed = parseSyncedLyrics(synced)
-                Pair(plain.ifBlank { parsed.joinToString("\n") { it.second } }.ifBlank { synced }, parsed)
-            } catch (_: Exception) { Pair("", emptyList<Pair<Long, String>>()) }
+            val lyrics = fetchLyricsWithFallback(track)
             runOnUiThread {
                 if (request != infoRequestId || extraInfoMode != "lyrics") return@runOnUiThread
                 lyricsOriginal = lyrics.first
@@ -1041,6 +1051,64 @@ class MainActivity : AppCompatActivity() {
                 if (lyricsSynced.isNotEmpty()) updateKaraokeLyrics(controller?.currentPosition ?: 0L)
                 else showKaraokeUnavailableHint()
             }
+        }
+    }
+
+    private fun fetchLyricsWithFallback(track: Track): Pair<String, List<Pair<Long, String>>> {
+        fun decodeLyrics(json: JSONObject): Pair<String, List<Pair<Long, String>>> {
+            val synced = json.optString("syncedLyrics", "").trim()
+            val plain = json.optString("plainLyrics", "").trim()
+            val parsed = parseSyncedLyrics(synced)
+            val text = plain.ifBlank { parsed.joinToString("\n") { it.second } }.ifBlank { synced }
+            return text to parsed
+        }
+
+        val artist = URLEncoder.encode(track.artist.trim(), "UTF-8").replace("+", "%20")
+        val title = URLEncoder.encode(track.name.trim(), "UTF-8").replace("+", "%20")
+        val album = URLEncoder.encode(track.album.trim(), "UTF-8").replace("+", "%20")
+
+        // Fast exact lookup first. Album is optional because many catalog entries
+        // omit it or use a localized / deluxe-edition album title.
+        val exactUrls = listOf(
+            "https://lrclib.net/api/get?artist_name=$artist&track_name=$title&album_name=$album",
+            "https://lrclib.net/api/get?artist_name=$artist&track_name=$title"
+        ).distinct()
+        for (url in exactUrls) {
+            try {
+                val result = decodeLyrics(JSONObject(fetchTextUrl(url)))
+                if (result.first.isNotBlank()) return result
+            } catch (_: Exception) { }
+        }
+
+        // Fallback to catalog search; choose only a close artist/title match so
+        // a similarly named song by another band is never shown as the result.
+        return try {
+            val query = URLEncoder.encode((track.artist + " " + track.name).trim(), "UTF-8").replace("+", "%20")
+            val root = JSONArray(fetchTextUrl("https://lrclib.net/api/search?q=$query"))
+            var best: Pair<String, List<Pair<Long, String>>>? = null
+            var bestScore = 0
+            for (i in 0 until root.length()) {
+                val item = root.optJSONObject(i) ?: continue
+                val foundTitle = item.optString("trackName", "")
+                val foundArtist = item.optString("artistName", "")
+                val titleMatch = foundTitle.equals(track.name, ignoreCase = true) ||
+                    foundTitle.contains(track.name, ignoreCase = true) || track.name.contains(foundTitle, ignoreCase = true)
+                val artistMatch = foundArtist.equals(track.artist, ignoreCase = true) ||
+                    foundArtist.contains(track.artist, ignoreCase = true) || track.artist.contains(foundArtist, ignoreCase = true)
+                if (!titleMatch || !artistMatch) continue
+                val score = (if (foundTitle.equals(track.name, true)) 2 else 1) +
+                    (if (foundArtist.equals(track.artist, true)) 2 else 1)
+                if (score < bestScore) continue
+                val candidate = decodeLyrics(item)
+                if (candidate.first.isNotBlank()) {
+                    best = candidate
+                    bestScore = score
+                    if (score == 4) break
+                }
+            }
+            best ?: Pair("", emptyList<Pair<Long, String>>())
+        } catch (_: Exception) {
+            Pair("", emptyList<Pair<Long, String>>())
         }
     }
 
@@ -1195,11 +1263,12 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 fun splitLongLine(line: String): List<String> {
-                    if (line.length <= 350) return listOf(line)
+                    // Keep requests comfortably below free translation API limits.
+                    if (line.length <= 220) return listOf(line)
                     val parts = mutableListOf<String>()
                     val current = StringBuilder()
                     line.split(Regex("\\s+")).forEach { word ->
-                        if (current.isNotEmpty() && current.length + word.length + 1 > 350) {
+                        if (current.isNotEmpty() && current.length + word.length + 1 > 220) {
                             parts += current.toString()
                             current.setLength(0)
                         }
