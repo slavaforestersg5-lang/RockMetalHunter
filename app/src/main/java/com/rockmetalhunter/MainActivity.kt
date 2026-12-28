@@ -1658,28 +1658,28 @@ class MainActivity : AppCompatActivity() {
                 val details = buildString {
                     append(info.name)
                     if (info.disambiguation.isNotBlank()) append(" — ").append(info.disambiguation)
-                    append("\\n\\n")
-                    append("БІОГРАФІЯ ТА ІСТОРІЯ\\n")
+                    append("\n\n")
+                    append("БІОГРАФІЯ ТА ІСТОРІЯ\n")
                     if (info.biography.isNotBlank()) {
                         append(info.biography)
-                        if (info.biographyLanguage != "uk") append("\\n(Мова джерела: не українська)")
+                        if (info.biographyLanguage != "uk") append("\n(Мова джерела: не українська)")
                     } else append("Україномовну біографію не знайдено.")
-                    append("\\n\\n")
-                    append("ПОХОДЖЕННЯ\\n")
+                    append("\n\n")
+                    append("ПОХОДЖЕННЯ\n")
                     val origin = listOf(info.country, info.founded.take(4).takeIf { it.isNotBlank() }?.let { "засновано $it" })
                         .filterNotNull().filter { it.isNotBlank() }
                     append(origin.joinToString(" • ").ifBlank { "Дані відсутні" })
-                    if (info.ended.isNotBlank()) append("\\nДіяльність завершено: ").append(info.ended.take(4))
-                    append("\\n\\n")
-                    append("ЖАНРИ ТА СТИЛІ\\n")
+                    if (info.ended.isNotBlank()) append("\nДіяльність завершено: ").append(info.ended.take(4))
+                    append("\n\n")
+                    append("ЖАНРИ ТА СТИЛІ\n")
                     append(info.genres.joinToString(", ").ifBlank { "Дані відсутні" })
-                    append("\\n\\n")
-                    append("УЧАСНИКИ / ЗВ’ЯЗКИ ГУРТУ\\n")
-                    append(info.members.joinToString("\\n").ifBlank { "Підтверджений склад у джерелі не зазначено." })
-                    append("\\n\\n")
-                    append("АЛЬБОМИ ТА EP\\n")
-                    append(info.albums.joinToString("\\n").ifBlank { "Дискографію не знайдено." })
-                    append("\\n\\n")
+                    append("\n\n")
+                    append("УЧАСНИКИ / ЗВ’ЯЗКИ ГУРТУ\n")
+                    append(info.members.joinToString("\n").ifBlank { "Підтверджений склад у джерелі не зазначено." })
+                    append("\n\n")
+                    append("АЛЬБОМИ ТА EP\n")
+                    append(info.albums.joinToString("\n").ifBlank { "Дискографію не знайдено." })
+                    append("\n\n")
                     append("Джерела: MusicBrainz та українська Вікіпедія. Дані можуть бути неповними.")
                 }
                 runOnUiThread {
@@ -1688,7 +1688,7 @@ class MainActivity : AppCompatActivity() {
             } catch (error: Exception) {
                 runOnUiThread {
                     if (!isFinishing && dialog.isShowing) {
-                        content.text = "Не вдалося завантажити інформацію.\\n\\n${error.localizedMessage ?: "Перевір підключення до інтернету та точність назви гурту."}"
+                        content.text = "Не вдалося завантажити інформацію.\n\n${error.localizedMessage ?: "Перевір підключення до інтернету та точність назви гурту."}"
                     }
                 }
             }
