@@ -117,6 +117,9 @@ class MusicService : MediaSessionService() {
         // and release every playback resource exactly once.
         cancelSleepTimer()
         releasePlaybackResources()
+        // Explicitly remove the foreground media notification on every close,
+        // regardless of whether a sleep timer was ever configured.
+        try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) { }
         try { pauseAllPlayersAndStopSelf() } catch (_: Exception) { stopSelf(startId) }
     }
 
