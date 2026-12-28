@@ -2736,8 +2736,14 @@ class MainActivity : AppCompatActivity() {
                         if (!audioInfoTicker.isSelected) audioInfoTicker.isSelected = true
                     }
                     if (track.id.startsWith("local:") && finalAlbum.isNotBlank()) {
-                        localLibrary[track.id] = track.copy(album = finalAlbum)
+                        // Reuse the album resolved from audio metadata / MusicBrainz
+                        // as the strongest query for the subsequent cover lookup.
+                        val enrichedTrack = track.copy(album = finalAlbum)
+                        localLibrary[track.id] = enrichedTrack
                         saveLocalLibrary()
+                        if (track.artwork.isBlank()) {
+                            findLocalAlbumArtwork(enrichedTrack)
+                        }
                     }
                 }
             }
