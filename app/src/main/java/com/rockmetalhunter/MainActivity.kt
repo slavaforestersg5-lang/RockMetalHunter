@@ -94,6 +94,7 @@ class MainActivity : AppCompatActivity() {
     private var activeTrack: Track? = null
     private var extraInfoMode: String = ""
     private var lyricsOriginal: String = ""
+    private var artistInfoOriginal: String = ""
     private var lyricsSynced: List<Pair<Long, String>> = emptyList()
     private var karaokeActiveIndex: Int = -1
     private var karaokeLastScrollIndex: Int = -1
@@ -409,7 +410,7 @@ class MainActivity : AppCompatActivity() {
             background = roundedBackground(0xFF142638.toInt(), 0xFF4A91A5.toInt())
             setTextColor(0xFFEAFBFF.toInt())
             visibility = View.GONE
-            setOnClickListener { chooseLyricsTranslation() }
+            setOnClickListener { chooseInfoTranslation() }
         }
         extraInfoHeader.addView(translateLyricsButton)
         extraInfoPanel.addView(extraInfoHeader)
@@ -968,7 +969,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val request = ++infoRequestId
-        showExtraInfoPanel("artist", "ПРО ВИКОНАВЦЯ", "Завантажую біографію, історію гурту та дискографію…", false)
+        showExtraInfoPanel("artist", "ПРО ВИКОНАВЦЯ", "Завантажую біографію, історію гурту та дискографію…", true)
         executor.execute {
             val details = try {
                 fetchWikipediaArtistInfo(track.artist, "uk").ifBlank { fetchWikipediaArtistInfo(track.artist, "en") }
@@ -980,6 +981,7 @@ class MainActivity : AppCompatActivity() {
                 } else {
                     track.artist + "\n\n" + details + "\n\nДжерело: Wikipedia. Склад гурту, учасники та альбоми відображаються настільки повно, наскільки вони описані у статті."
                 }
+                artistInfoOriginal = text
                 extraInfoText.text = text
             }
         }
@@ -1058,21 +1060,38 @@ class MainActivity : AppCompatActivity() {
         for (i in lyricsSynced.indices) {
             if (lyricsSynced[i].first <= positionMs) active = i else break
         }
-        if (active == karaokeActiveIndex) return
+        // Refresh on every playback tick: the active word moves even while the
+        // current lyric line remains unchanged.
         karaokeActiveIndex = active
         val text = android.text.SpannableStringBuilder()
         lyricsSynced.forEachIndexed { index, pair ->
-            val start = text.length
+            val lineStart = text.length
             text.append(pair.second)
-            val end = text.length
-            if (index == active) {
-                text.setSpan(android.text.style.ForegroundColorSpan(0xFF07131D.toInt()), start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                text.setSpan(android.text.style.BackgroundColorSpan(0xFF68E3E8.toInt()), start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                text.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            val lineEnd = text.length
+            val words = Regex("\\S+").findAll(pair.second).toList()
+            if (index == active && words.isNotEmpty()) {
+                val nextStart = lyricsSynced.getOrNull(index + 1)?.first
+                    ?: (pair.first + 4000L)
+                val spanDuration = (nextStart - pair.first).coerceAtLeast(500L)
+                val fraction = ((positionMs - pair.first).toFloat() / spanDuration.toFloat()).coerceIn(0f, 0.999f)
+                val activeWord = (fraction * words.size).toInt().coerceIn(0, words.lastIndex)
+                words.forEachIndexed { wordIndex, word ->
+                    val start = lineStart + word.range.first
+                    val end = lineStart + word.range.last + 1
+                    val isCurrent = wordIndex == activeWord
+                    text.setSpan(
+                        android.text.style.ForegroundColorSpan(if (isCurrent) 0xFF07131D.toInt() else 0xFFE1EDF5.toInt()),
+                        start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    )
+                    if (isCurrent) {
+                        text.setSpan(android.text.style.BackgroundColorSpan(0xFF68E3E8.toInt()), start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        text.setSpan(android.text.style.StyleSpan(android.graphics.Typeface.BOLD), start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    }
+                }
             } else {
-                text.setSpan(android.text.style.ForegroundColorSpan(0xFFE1EDF5.toInt()), start, end, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                text.setSpan(android.text.style.ForegroundColorSpan(0xFFE1EDF5.toInt()), lineStart, lineEnd, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
-            if (index < lyricsSynced.lastIndex) text.append("\n")
+            if (index < lyricsSynced.lastIndex) text.append("\\n")
         }
         extraInfoText.text = text
         if (active >= 0 && active != karaokeLastScrollIndex) {
@@ -1095,49 +1114,43 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun chooseLyricsTranslation() {
-        if (lyricsOriginal.isBlank()) {
-            Toast.makeText(this, "Спочатку дочекайся завантаження тексту пісні", Toast.LENGTH_SHORT).show()
+    private fun chooseInfoTranslation() {
+        val source = if (extraInfoMode == "artist") artistInfoOriginal else lyricsOriginal
+        if (source.isBlank()) {
+            Toast.makeText(this, "Спочатку дочекайся завантаження інформації", Toast.LENGTH_SHORT).show()
             return
         }
         val languages = arrayOf("Українська", "English", "Polski", "Deutsch", "Español", "Français")
         val codes = arrayOf("uk", "en", "pl", "de", "es", "fr")
-        AlertDialog.Builder(this).setTitle("Перекласти текст")
-            .setItems(languages) { _, which -> translateLyrics(codes[which], languages[which]) }
+        val title = if (extraInfoMode == "artist") "Перекласти інформацію" else "Перекласти текст"
+        AlertDialog.Builder(this).setTitle(title)
+            .setItems(languages) { _, which -> translateInfo(source, codes[which], languages[which], extraInfoMode) }
             .setNegativeButton("Скасувати", null).show()
     }
 
-    private fun translateLyrics(language: String, languageName: String) {
-        val source = lyricsOriginal
+    private fun translateInfo(source: String, language: String, languageName: String, mode: String) {
         val request = ++infoRequestId
-        showExtraInfoPanel("lyrics", "ПЕРЕКЛАД • " + languageName.uppercase(), "Перекладаю текст…", true)
+        val heading = if (mode == "artist") "ПЕРЕКЛАД • " + languageName.uppercase() else "ПЕРЕКЛАД • " + languageName.uppercase()
+        showExtraInfoPanel(mode, heading, "Перекладаю…", true)
         executor.execute {
             val translated = try {
-                val lines = source.lines()
-                val groups = mutableListOf<String>()
-                var buffer = StringBuilder()
-                lines.forEach { line ->
-                    if (buffer.isNotEmpty() && buffer.length + line.length + 1 > 420) {
-                        groups += buffer.toString()
-                        buffer = StringBuilder()
+                // Translate paragraph by paragraph so blank lines, verse/chorus
+                // separation, headings and the artist biography layout survive.
+                source.split("\\n\\n").joinToString("\\n\\n") { paragraph ->
+                    if (paragraph.isBlank()) "" else {
+                        val query = URLEncoder.encode(paragraph, "UTF-8")
+                        val url = "https://api.mymemory.translated.net/get?q=" + query + "&langpair=autodetect%7C" + language
+                        val response = JSONObject(fetchTextUrl(url))
+                        if (response.optInt("responseStatus", 200) != 200) {
+                            throw IllegalStateException(response.optString("responseDetails", "Translation service error"))
+                        }
+                        val result = response.optJSONObject("responseData")?.optString("translatedText", "").orEmpty()
+                        android.text.Html.fromHtml(result, android.text.Html.FROM_HTML_MODE_LEGACY).toString()
                     }
-                    if (buffer.isNotEmpty()) buffer.append('\n')
-                    buffer.append(line)
-                }
-                if (buffer.isNotEmpty()) groups += buffer.toString()
-                groups.joinToString("\n") { chunk ->
-                    val query = URLEncoder.encode(chunk, "UTF-8")
-                    val url = "https://api.mymemory.translated.net/get?q=" + query + "&langpair=autodetect%7C" + language
-                    val response = JSONObject(fetchTextUrl(url))
-                    if (response.optInt("responseStatus", 200) != 200) {
-                        throw IllegalStateException(response.optString("responseDetails", "Translation service error"))
-                    }
-                    val result = response.optJSONObject("responseData")?.optString("translatedText", "").orEmpty()
-                    android.text.Html.fromHtml(result, android.text.Html.FROM_HTML_MODE_LEGACY).toString()
                 }
             } catch (_: Exception) { "" }
             runOnUiThread {
-                if (request != infoRequestId || extraInfoMode != "lyrics") return@runOnUiThread
+                if (request != infoRequestId || extraInfoMode != mode) return@runOnUiThread
                 extraInfoText.text = if (translated.isBlank()) "Не вдалося виконати переклад. Перевір з’єднання або спробуй ще раз пізніше." else translated
             }
         }
