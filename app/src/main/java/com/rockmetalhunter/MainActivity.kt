@@ -108,6 +108,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var audioInfoTicker: TextView
     private lateinit var progressBar: SeekBar
     private var playbackTimeRow: LinearLayout? = null
+    private lateinit var infoLyricsRow: LinearLayout
     private lateinit var timeLabel: TextView
     private lateinit var endTimeLabel: TextView
     private lateinit var auroraVisualizer: AuroraVisualizerView
@@ -416,7 +417,21 @@ class MainActivity : AppCompatActivity() {
             visibility = View.GONE
             setOnClickListener { chooseInfoTranslation() }
         }
+        translateLyricsButton.text = "Українською"
         extraInfoHeader.addView(translateLyricsButton)
+        val closeExtraInfoButton = Button(this).apply {
+            text = "✕"
+            textSize = 13f
+            isAllCaps = false
+            minWidth = dp(30)
+            minHeight = dp(28)
+            setPadding(dp(5), 0, dp(5), 0)
+            background = roundedBackground(0xFF142638.toInt(), 0xFF4A91A5.toInt())
+            setTextColor(0xFFEAFBFF.toInt())
+            contentDescription = "Закрити інформаційну панель"
+            setOnClickListener { hideExtraInfoPanel() }
+        }
+        extraInfoHeader.addView(closeExtraInfoButton)
         extraInfoPanel.addView(extraInfoHeader)
         extraInfoText = TextView(this).apply {
             text = ""
@@ -515,7 +530,7 @@ class MainActivity : AppCompatActivity() {
                 action()
             }
         }
-        val infoLyricsRow = LinearLayout(this).apply {
+        infoLyricsRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), 0, dp(12), 0)
@@ -966,6 +981,10 @@ class MainActivity : AppCompatActivity() {
         extraInfoPanel.visibility = View.GONE
         extraInfoPanel.layoutParams = extraInfoPanel.layoutParams.apply { height = dp(0) }
         extraInfoMode = ""
+        if (::auroraVisualizer.isInitialized) auroraVisualizer.visibility = View.VISIBLE
+        if (::playerTrackTitle.isInitialized) playerTrackTitle.visibility = View.VISIBLE
+        if (::playerArtist.isInitialized) playerArtist.visibility = View.VISIBLE
+        if (::infoLyricsRow.isInitialized) infoLyricsRow.visibility = View.VISIBLE
         animateCoverHeight(coverExpandedHeightPx)
     }
 
@@ -975,13 +994,26 @@ class MainActivity : AppCompatActivity() {
         headingView?.text = heading
         extraInfoText.text = content
         translateLyricsButton.visibility = if (showTranslation) View.VISIBLE else View.GONE
+
+        // The information panel takes the whole space down to the seek bar.
+        // Hide only the widgets it replaces; the player frame and seek bar stay fixed.
+        auroraVisualizer.visibility = View.GONE
+        playerTrackTitle.visibility = View.GONE
+        playerArtist.visibility = View.GONE
+        infoLyricsRow.visibility = View.GONE
         extraInfoPanel.visibility = View.VISIBLE
-        extraInfoPanel.layoutParams = extraInfoPanel.layoutParams.apply { height = dp(148) }
-        // Keep the player frame fixed: make room for the information panel by
-        // reducing only the artwork viewport, then restore it when the panel closes.
+        extraInfoPanel.layoutParams = extraInfoPanel.layoutParams.apply { height = dp(0) }
+
+        // Keep the main window geometry unchanged. Only the artwork is reduced.
         val compactHeight = (coverExpandedHeightPx - dp(148)).coerceAtLeast(dp(120))
         animateCoverHeight(compactHeight)
-        extraInfoText.post { (extraInfoText.parent as? ScrollView)?.scrollTo(0, 0) }
+        extraInfoPanel.post {
+            if (extraInfoPanel.visibility != View.VISIBLE) return@post
+            val seekRowTop = playbackTimeRow?.top ?: return@post
+            val availableHeight = (seekRowTop - extraInfoPanel.top - dp(4)).coerceAtLeast(dp(120))
+            extraInfoPanel.layoutParams = extraInfoPanel.layoutParams.apply { height = availableHeight }
+            extraInfoText.post { (extraInfoText.parent as? ScrollView)?.scrollTo(0, 0) }
+        }
     }
 
     private fun showArtistInfoPanel() {
@@ -995,7 +1027,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val request = ++infoRequestId
-        showExtraInfoPanel("artist", "ПРО ВИКОНАВЦЯ", "Шукаю біографію, склад гурту та дискографію…", false)
+        showExtraInfoPanel("artist", "ПРО ВИКОНАВЦЯ", "Шукаю біографію, склад гурту та дискографію…", true)
         executor.execute {
             val info = try { ArtistInfoRepository(this).load(track.artist) } catch (_: Exception) { null }
             runOnUiThread {
@@ -1190,19 +1222,17 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun chooseInfoTranslation() {
-        val source = if (extraInfoMode == "artist") artistInfoOriginal
+        val mode = extraInfoMode
+        val source = if (mode == "artist") artistInfoOriginal
             else if (lyricsSynced.isNotEmpty()) lyricsSynced.joinToString("\n") { it.second }
             else lyricsOriginal
         if (source.isBlank()) {
             Toast.makeText(this, "Спочатку дочекайся завантаження інформації", Toast.LENGTH_SHORT).show()
             return
         }
-        val languages = arrayOf("Українська", "English", "Polski", "Deutsch", "Español", "Français")
-        val codes = arrayOf("uk", "en", "pl", "de", "es", "fr")
-        val title = if (extraInfoMode == "artist") "Перекласти інформацію" else "Перекласти текст"
-        AlertDialog.Builder(this).setTitle(title)
-            .setItems(languages) { _, which -> translateInfo(source, codes[which], languages[which], extraInfoMode) }
-            .setNegativeButton("Скасувати", null).show()
+        // Ukrainian is the primary requested target. Keep the original text and
+        // karaoke timing intact; the translated version is a separate plain-text view.
+        translateInfo(source, "uk", "Українська", mode)
     }
 
     private fun translateInfo(source: String, language: String, languageName: String, mode: String) {
