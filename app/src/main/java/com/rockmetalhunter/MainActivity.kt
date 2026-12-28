@@ -87,6 +87,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var repeatButton: Button
     private lateinit var coverImage: ImageView
     private lateinit var coverViewport: FrameLayout
+    private var coverExpandedHeightPx: Int = 0
+    private var coverHeightAnimator: android.animation.ValueAnimator? = null
     private lateinit var coverRow: LinearLayout
     private lateinit var extraInfoPanel: LinearLayout
     private lateinit var extraInfoText: TextView
@@ -373,6 +375,7 @@ class MainActivity : AppCompatActivity() {
             true
         }
         val compactCoverHeight = (resources.configuration.screenHeightDp * 0.42f).toInt().coerceIn(210, 350)
+        coverExpandedHeightPx = dp(compactCoverHeight)
         // A clipping viewport keeps every artwork bitmap inside the thin side guides.
         coverViewport = FrameLayout(this).apply {
             clipChildren = true
@@ -941,11 +944,29 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun animateCoverHeight(targetHeightPx: Int) {
+        if (!::coverViewport.isInitialized) return
+        coverHeightAnimator?.cancel()
+        val currentHeight = coverViewport.layoutParams?.height?.takeIf { it > 0 } ?: coverExpandedHeightPx
+        if (currentHeight == targetHeightPx) return
+        coverHeightAnimator = android.animation.ValueAnimator.ofInt(currentHeight, targetHeightPx).apply {
+            duration = 220L
+            interpolator = android.view.animation.DecelerateInterpolator()
+            addUpdateListener { animator ->
+                val params = coverViewport.layoutParams ?: return@addUpdateListener
+                params.height = animator.animatedValue as Int
+                coverViewport.layoutParams = params
+            }
+            start()
+        }
+    }
+
     private fun hideExtraInfoPanel() {
         if (!::extraInfoPanel.isInitialized) return
         extraInfoPanel.visibility = View.GONE
         extraInfoPanel.layoutParams = extraInfoPanel.layoutParams.apply { height = dp(0) }
         extraInfoMode = ""
+        animateCoverHeight(coverExpandedHeightPx)
     }
 
     private fun showExtraInfoPanel(mode: String, heading: String, content: String, showTranslation: Boolean) {
@@ -956,6 +977,10 @@ class MainActivity : AppCompatActivity() {
         translateLyricsButton.visibility = if (showTranslation) View.VISIBLE else View.GONE
         extraInfoPanel.visibility = View.VISIBLE
         extraInfoPanel.layoutParams = extraInfoPanel.layoutParams.apply { height = dp(148) }
+        // Keep the player frame fixed: make room for the information panel by
+        // reducing only the artwork viewport, then restore it when the panel closes.
+        val compactHeight = (coverExpandedHeightPx - dp(148)).coerceAtLeast(dp(120))
+        animateCoverHeight(compactHeight)
         extraInfoText.post { (extraInfoText.parent as? ScrollView)?.scrollTo(0, 0) }
     }
 
