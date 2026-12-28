@@ -1259,7 +1259,7 @@ class MainActivity : AppCompatActivity() {
                         }
                         return result.toString().ifBlank { throw IllegalStateException("Google Translate не повернув переклад") }
                     }
-                    try {
+                    return try {
                         google("auto")
                     } catch (autoError: Exception) {
                         try {
