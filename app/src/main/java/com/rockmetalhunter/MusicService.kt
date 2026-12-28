@@ -16,6 +16,7 @@ class MusicService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private lateinit var player: ExoPlayer
     private var equalizer: Equalizer? = null
+    private var playerReleased = false
 
     companion object {
         @Volatile var currentAudioSessionId: Int = 0
@@ -25,6 +26,7 @@ class MusicService : MediaSessionService() {
         const val ACTION_EQ_CUSTOM = "com.rockmetalhunter.EQ_CUSTOM"
         const val ACTION_SLEEP_TIMER = "com.rockmetalhunter.SLEEP_TIMER"
         const val ACTION_SLEEP_CANCEL = "com.rockmetalhunter.SLEEP_CANCEL"
+        const val ACTION_CLOSE_PLAYER = "com.rockmetalhunter.CLOSE_PLAYER"
     }
 
     private val sleepHandler = Handler(Looper.getMainLooper())
@@ -43,6 +45,10 @@ class MusicService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_CLOSE_PLAYER) {
+            closePlayerSession(startId)
+            return START_NOT_STICKY
+        }
         try {
             when (intent?.action) {
                 ACTION_EQ_PRESET -> {
@@ -105,6 +111,25 @@ class MusicService : MediaSessionService() {
         return super.onStartCommand(intent, flags, startId)
     }
 
+    private fun closePlayerSession(startId: Int) {
+        // A full app close is different from minimizing: remove the active session
+        // so Android 11/Xiaomi no longer pins its media card in the notification shade.
+        try { player.pause() } catch (_: Exception) { }
+        try { player.clearMediaItems() } catch (_: Exception) { }
+        try { player.stop() } catch (_: Exception) { }
+        try { mediaSession?.release() } catch (_: Exception) { }
+        mediaSession = null
+        try { equalizer?.release() } catch (_: Exception) { }
+        equalizer = null
+        if (!playerReleased) {
+            try { player.release() } catch (_: Exception) { }
+            playerReleased = true
+            currentAudioSessionId = 0
+        }
+        try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) { }
+        stopSelf(startId)
+    }
+
     private fun getOrCreateEqualizer(): Equalizer? {
         if (equalizer == null) {
             val sessionId = player.audioSessionId
@@ -164,7 +189,10 @@ class MusicService : MediaSessionService() {
         sleepRunnable = null
         equalizer?.release()
         equalizer = null
-        player.release()
+        if (!playerReleased) {
+            player.release()
+            playerReleased = true
+        }
         currentAudioSessionId = 0
         mediaSession?.release()
         mediaSession = null
