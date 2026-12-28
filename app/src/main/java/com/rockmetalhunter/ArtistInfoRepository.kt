@@ -139,32 +139,73 @@ internal class ArtistInfoRepository(context: Context) {
     }
 
     private fun loadUkrainianWikipedia(name: String, detail: JSONObject): Pair<String, String> {
-        val relations = detail.optJSONArray("relations") ?: return "" to ""
-        var wikiTitle = ""
-        for (i in 0 until relations.length()) {
+        val relations = detail.optJSONArray("relations")
+        val linkedTitles = mutableListOf<String>()
+        if (relations != null) for (i in 0 until relations.length()) {
             val relation = relations.optJSONObject(i) ?: continue
             if (!relation.optString("type").contains("wikipedia", true)) continue
-            val target = relation.optJSONObject("url")?.optString("resource").orEmpty()
-            if (target.isNotBlank()) {
-                wikiTitle = target.substringAfterLast('/').replace('_', ' ')
-                break
-            }
+            val resource = relation.optJSONObject("url")?.optString("resource").orEmpty()
+            if (resource.isNotBlank()) linkedTitles.add(resource.substringAfterLast('/').replace('_', ' '))
         }
-        // Search the Ukrainian Wikipedia independently; do not assume that the
-        // English article has a matching Ukrainian title.
-        val searchTerm = if (wikiTitle.isNotBlank()) wikiTitle else name
-        return try {
-            val q = URLEncoder.encode(searchTerm, "UTF-8")
-            val search = getJson("https://uk.wikipedia.org/w/api.php?action=query&list=search&srsearch=$q&format=json&srlimit=1")
-            val hits = search.optJSONObject("query")?.optJSONArray("search")
-            val title = hits?.optJSONObject(0)?.optString("title").orEmpty()
-            if (title.isBlank()) "" to ""
-            else {
-                val page = URLEncoder.encode(title, "UTF-8")
-                val summary = getJson("https://uk.wikipedia.org/api/rest_v1/page/summary/$page")
-                summary.optString("extract").trim() to "uk"
+        val aliases = mutableListOf<String>()
+        val aliasArray = detail.optJSONArray("aliases")
+        if (aliasArray != null) for (i in 0 until aliasArray.length()) {
+            val alias = aliasArray.optJSONObject(i)?.optString("name").orEmpty().trim()
+            if (alias.isNotBlank() && !aliases.contains(alias)) aliases.add(alias)
+        }
+        val disambiguation = detail.optString("disambiguation").trim()
+        val terms = (linkedTitles + name + aliases + listOf("$name гурт", "$name band") +
+            disambiguation.takeIf { it.isNotBlank() }.orEmpty())
+            .map { it.trim() }.filter { it.isNotBlank() }.distinct().take(7)
+
+        // Prefer a Ukrainian article, but fall back to an English biography so
+        // that the in-player Ukrainian translation action can translate it.
+        for (language in listOf("uk", "en")) {
+            try {
+                val found = findWikipediaExtract(language, name, terms)
+                if (found.isNotBlank()) return found to language
+            } catch (_: Exception) { }
+        }
+        return "" to ""
+    }
+
+    private fun findWikipediaExtract(language: String, artistName: String, terms: List<String>): String {
+        var bestTitle = ""
+        var bestScore = -1
+        val normalizedArtist = normalize(artistName)
+        for (term in terms) {
+            val query = URLEncoder.encode(term, "UTF-8")
+            val search = getJson("https://$language.wikipedia.org/w/api.php?action=query&list=search&srsearch=$query&format=json&srlimit=5")
+            val hits = search.optJSONObject("query")?.optJSONArray("search") ?: continue
+            for (i in 0 until hits.length()) {
+                val hit = hits.optJSONObject(i) ?: continue
+                val title = hit.optString("title").trim()
+                if (title.isBlank()) continue
+                val normalizedTitle = normalize(title)
+                val snippet = android.text.Html.fromHtml(
+                    hit.optString("snippet"), android.text.Html.FROM_HTML_MODE_LEGACY
+                ).toString().lowercase(Locale.ROOT)
+                var score = when {
+                    normalizedTitle == normalizedArtist -> 120
+                    normalizedTitle.startsWith(normalizedArtist) -> 95
+                    normalizedTitle.contains(normalizedArtist) -> 80
+                    else -> tokenScore(normalizedArtist, normalizedTitle)
+                }
+                if (snippet.contains("музичн") || snippet.contains("рок-гурт") || snippet.contains("band")) score += 12
+                if (snippet.contains("альбом") || snippet.contains("дискограф")) score += 4
+                if (score > bestScore) { bestScore = score; bestTitle = title }
             }
-        } catch (_: Exception) { "" to "" }
+            if (bestScore >= 120) break
+        }
+        if (bestTitle.isBlank() || bestScore < 45) return ""
+        val page = URLEncoder.encode(bestTitle, "UTF-8")
+        val response = getJson(
+            "https://$language.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&exsectionformat=plain&redirects=1&format=json&titles=$page"
+        )
+        val pages = response.optJSONObject("query")?.optJSONObject("pages") ?: return ""
+        val keys = pages.keys()
+        if (!keys.hasNext()) return ""
+        return pages.optJSONObject(keys.next())?.optString("extract").orEmpty().trim().take(7000)
     }
 
     private fun getJson(address: String): JSONObject {
