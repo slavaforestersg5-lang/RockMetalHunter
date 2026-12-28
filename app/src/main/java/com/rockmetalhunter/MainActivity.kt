@@ -1253,40 +1253,70 @@ class MainActivity : AppCompatActivity() {
             val translated = try {
                 fun translateChunk(chunk: String): String {
                     val encoded = URLEncoder.encode(chunk, "UTF-8")
+                    var lastError: Exception? = null
+
                     fun google(sourceLanguage: String): String {
                         val googleUrl = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=" +
                             sourceLanguage + "&tl=uk&dt=t&q=" + encoded
                         val root = JSONArray(fetchTextUrl(googleUrl))
-                        val segments = root.optJSONArray(0) ?: throw IllegalStateException("Порожня відповідь Google Translate")
+                        val segments = root.optJSONArray(0)
+                            ?: throw IllegalStateException("Google Translate повернув порожню відповідь")
                         val result = StringBuilder()
                         for (i in 0 until segments.length()) {
                             val segment = segments.optJSONArray(i) ?: continue
                             result.append(segment.optString(0))
                         }
-                        return result.toString().ifBlank { throw IllegalStateException("Google Translate не повернув переклад") }
+                        val translatedText = result.toString().trim()
+                        if (translatedText.isBlank()) {
+                            throw IllegalStateException("Google Translate не повернув переклад")
+                        }
+                        // Do not treat an unchanged foreign-language line as a successful translation.
+                        if (translatedText.equals(chunk.trim(), ignoreCase = true) &&
+                            chunk.any { it.isLetter() }) {
+                            throw IllegalStateException("Сервіс повернув оригінал без перекладу")
+                        }
+                        return translatedText
                     }
-                    return try {
-                        google("auto")
-                    } catch (autoError: Exception) {
+
+                    // Lyrics may be English, Russian, Polish or another language.
+                    // Try automatic detection first, then common explicit source languages.
+                    for (sourceLanguage in listOf("auto", "en", "ru", "pl", "de", "fr")) {
                         try {
-                            // Explicit English retry helps when automatic language
-                            // detection misidentifies short lyric lines.
-                            google("en")
-                        } catch (englishError: Exception) {
+                            return google(sourceLanguage)
+                        } catch (error: Exception) {
+                            lastError = error
+                        }
+                    }
+
+                    // MyMemory is a secondary provider; try language autodetection and
+                    // explicit common source languages instead of forcing every lyric to English.
+                    for (sourceLanguage in listOf("autodetect", "en", "ru", "pl", "de", "fr")) {
+                        try {
                             val memoryUrl = "https://api.mymemory.translated.net/get?q=" + encoded +
-                                "&langpair=en%7Cuk"
+                                "&langpair=" + sourceLanguage + "%7Cuk"
                             val response = JSONObject(fetchTextUrl(memoryUrl))
                             if (response.optInt("responseStatus", 200) != 200) {
                                 throw IllegalStateException(
-                                    response.optString("responseDetails", "Помилка резервного перекладача"),
-                                    englishError
+                                    response.optString("responseDetails", "Резервний сервіс перекладу недоступний")
                                 )
                             }
-                            val result = response.optJSONObject("responseData")?.optString("translatedText", "").orEmpty()
-                            android.text.Html.fromHtml(result, android.text.Html.FROM_HTML_MODE_LEGACY)
-                                .toString().ifBlank { throw IllegalStateException("Сервіси перекладу не повернули текст", autoError) }
+                            val result = response.optJSONObject("responseData")
+                                ?.optString("translatedText", "").orEmpty()
+                            val clean = android.text.Html.fromHtml(
+                                result, android.text.Html.FROM_HTML_MODE_LEGACY
+                            ).toString().trim()
+                            if (clean.isBlank() || clean.equals(chunk.trim(), ignoreCase = true)) {
+                                throw IllegalStateException("Резервний сервіс не переклав рядок")
+                            }
+                            return clean
+                        } catch (error: Exception) {
+                            lastError = error
                         }
                     }
+                    throw IllegalStateException(
+                        lastError?.localizedMessage ?: "Усі сервіси перекладу недоступні",
+                        lastError
+                    )
                 }
 
                 fun splitLongLine(line: String): List<String> {
