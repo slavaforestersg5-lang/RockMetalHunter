@@ -96,6 +96,7 @@ class MainActivity : AppCompatActivity() {
     private var lyricsOriginal: String = ""
     private var artistInfoOriginal: String = ""
     private var lyricsSynced: List<Pair<Long, String>> = emptyList()
+    private var lyricsDisplaySynced: List<Pair<Long, String>> = emptyList()
     private var karaokeActiveIndex: Int = -1
     private var karaokeLastScrollIndex: Int = -1
     private var lyricsTrackKey: String = ""
@@ -1012,6 +1013,7 @@ class MainActivity : AppCompatActivity() {
         lyricsTrackKey = track.id
         lyricsOriginal = ""
         lyricsSynced = emptyList()
+        lyricsDisplaySynced = emptyList()
         karaokeActiveIndex = -1
         karaokeLastScrollIndex = -1
         showExtraInfoPanel("lyrics", "ТЕКСТ ПІСНІ", "Шукаю текст композиції…", true)
@@ -1031,6 +1033,7 @@ class MainActivity : AppCompatActivity() {
                 if (request != infoRequestId || extraInfoMode != "lyrics") return@runOnUiThread
                 lyricsOriginal = lyrics.first
                 lyricsSynced = lyrics.second
+                lyricsDisplaySynced = lyrics.second
                 extraInfoText.text = if (lyricsOriginal.isBlank()) {
                     "Текст цієї композиції не знайдено у доступному каталозі. Для локальних треків перевір правильність назви та виконавця."
                 } else lyricsOriginal
@@ -1055,22 +1058,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun updateKaraokeLyrics(positionMs: Long) {
-        if (extraInfoMode != "lyrics" || lyricsSynced.isEmpty() || !::extraInfoText.isInitialized) return
+        if (extraInfoMode != "lyrics" || lyricsDisplaySynced.isEmpty() || !::extraInfoText.isInitialized) return
         var active = -1
-        for (i in lyricsSynced.indices) {
-            if (lyricsSynced[i].first <= positionMs) active = i else break
+        for (i in lyricsDisplaySynced.indices) {
+            if (lyricsDisplaySynced[i].first <= positionMs) active = i else break
         }
         // Refresh on every playback tick: the active word moves even while the
         // current lyric line remains unchanged.
         karaokeActiveIndex = active
         val text = android.text.SpannableStringBuilder()
-        lyricsSynced.forEachIndexed { index, pair ->
+        lyricsDisplaySynced.forEachIndexed { index, pair ->
             val lineStart = text.length
             text.append(pair.second)
             val lineEnd = text.length
             val words = Regex("\\S+").findAll(pair.second).toList()
             if (index == active && words.isNotEmpty()) {
-                val nextStart = lyricsSynced.getOrNull(index + 1)?.first
+                val nextStart = lyricsDisplaySynced.getOrNull(index + 1)?.first
                     ?: (pair.first + 4000L)
                 val spanDuration = (nextStart - pair.first).coerceAtLeast(500L)
                 val fraction = ((positionMs - pair.first).toFloat() / spanDuration.toFloat()).coerceIn(0f, 0.999f)
@@ -1091,7 +1094,7 @@ class MainActivity : AppCompatActivity() {
             } else {
                 text.setSpan(android.text.style.ForegroundColorSpan(0xFFE1EDF5.toInt()), lineStart, lineEnd, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
-            if (index < lyricsSynced.lastIndex) text.append("\n")
+            if (index < lyricsDisplaySynced.lastIndex) text.append("\n")
         }
         extraInfoText.text = text
         if (active >= 0 && active != karaokeLastScrollIndex) {
@@ -1106,7 +1109,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun textLineStart(index: Int): Int =
-        lyricsSynced.take(index).sumOf { it.second.length + 1 }
+        lyricsDisplaySynced.take(index).sumOf { it.second.length + 1 }
 
     private fun showKaraokeUnavailableHint() {
         if (lyricsOriginal.isNotBlank()) {
@@ -1151,7 +1154,26 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Exception) { "" }
             runOnUiThread {
                 if (request != infoRequestId || extraInfoMode != mode) return@runOnUiThread
-                extraInfoText.text = if (translated.isBlank()) "Не вдалося виконати переклад. Перевір з’єднання або спробуй ще раз пізніше." else translated
+                if (translated.isBlank()) {
+                    extraInfoText.text = "Не вдалося виконати переклад. Перевір з’єднання або спробуй ще раз пізніше."
+                } else {
+                    extraInfoText.text = translated
+                    if (mode == "lyrics" && lyricsSynced.isNotEmpty()) {
+                        val translatedLines = translated.lineSequence().filter { it.isNotBlank() }.toList()
+                        // Keep LRCLIB timestamps attached to the translated lines,
+                        // so karaoke does not switch back to the original language.
+                        if (translatedLines.size == lyricsSynced.size) {
+                            lyricsDisplaySynced = lyricsSynced.mapIndexed { index, timed ->
+                                timed.first to translatedLines[index]
+                            }
+                        } else {
+                            lyricsDisplaySynced = lyricsSynced
+                        }
+                        karaokeActiveIndex = -1
+                        karaokeLastScrollIndex = -1
+                        updateKaraokeLyrics(controller?.currentPosition ?: 0L)
+                    }
+                }
             }
         }
     }
