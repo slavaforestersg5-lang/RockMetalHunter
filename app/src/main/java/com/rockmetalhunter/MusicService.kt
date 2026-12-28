@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.media.audiofx.Equalizer
+import android.app.NotificationManager
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -16,6 +17,8 @@ class MusicService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private lateinit var player: ExoPlayer
     private var equalizer: Equalizer? = null
+    @Volatile private var isClosing = false
+    private var playerReleased = false
 
     companion object {
         @Volatile var currentAudioSessionId: Int = 0
@@ -143,17 +146,44 @@ class MusicService : MediaSessionService() {
 
 
     private fun closePlaybackAndService() {
+        if (isClosing) return
+        isClosing = true
+
+        // Cancel any pending sleep callback; full close must not depend on a timer.
+        sleepRunnable?.let { sleepHandler.removeCallbacks(it) }
+        sleepRunnable = null
+
+        // First make the media session inactive and remove its current item.
         try {
+            player.playWhenReady = false
             player.pause()
             player.clearMediaItems()
             player.stop()
         } catch (_: Exception) { }
+
         try {
             mediaSession?.release()
         } catch (_: Exception) { }
         mediaSession = null
+
+        // Release the player now rather than waiting for the Activity's controller
+        // binding to disappear. This prevents Android from retaining an active
+        // playback session after the task has been dismissed.
+        try {
+            equalizer?.release()
+        } catch (_: Exception) { }
+        equalizer = null
+        try {
+            player.release()
+            playerReleased = true
+        } catch (_: Exception) { }
+
+        currentAudioSessionId = 0
         try {
             stopForeground(STOP_FOREGROUND_REMOVE)
+        } catch (_: Exception) { }
+        try {
+            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancelAll()
         } catch (_: Exception) { }
         stopSelf()
     }
@@ -169,7 +199,10 @@ class MusicService : MediaSessionService() {
         sleepRunnable = null
         equalizer?.release()
         equalizer = null
-        player.release()
+        if (!playerReleased) {
+            try { player.release() } catch (_: Exception) { }
+            playerReleased = true
+        }
         currentAudioSessionId = 0
         mediaSession?.release()
         mediaSession = null
