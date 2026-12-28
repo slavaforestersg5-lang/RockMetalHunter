@@ -884,6 +884,12 @@ class MainActivity : AppCompatActivity() {
                             activeTrack = currentTrack
                             updateAudioInfo(currentTrack)
                             saveLastPlayback(p = controller, trackOverride = currentTrack)
+                            if (extraInfoPanel.visibility == View.VISIBLE) {
+                                when (extraInfoMode) {
+                                    "artist" -> showArtistInfoPanel()
+                                    "lyrics" -> showLyricsPanel()
+                                }
+                            }
                         }
                         val metadataArtwork = mediaItem?.mediaMetadata?.artworkUri?.toString().orEmpty()
                         val artwork = metadataArtwork.ifBlank { currentTrack?.artwork.orEmpty() }
@@ -2753,6 +2759,7 @@ class MainActivity : AppCompatActivity() {
             renderTracks(restoredQueue)
             status.text = "Відновлено список: ${restoredQueue.size} треків"
             val restoredTrack = restoredQueue[restoredIndex]
+            activeTrack = restoredTrack
             val restoredArtwork = restoredTrack.artwork.ifBlank {
                 p.currentMediaItem?.mediaMetadata?.artworkUri?.toString().orEmpty()
             }
