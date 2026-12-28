@@ -1816,11 +1816,11 @@ class MainActivity : AppCompatActivity() {
         if (!track.id.startsWith("local:")) return null
         val uri = Uri.parse(track.preview)
         val providerMime = try { contentResolver.getType(uri)?.lowercase(java.util.Locale.ROOT) } catch (_: Exception) { null }
-        val displayName = try {
+        val displayName = (try {
             contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
                 if (cursor.moveToFirst()) cursor.getString(0).orEmpty() else ""
             }
-        } catch (_: Exception) { "" }
+        } catch (_: Exception) { null }).orEmpty()
         val extension = displayName.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT)
             .ifBlank { uri.lastPathSegment.orEmpty().substringAfterLast('.', "").lowercase(java.util.Locale.ROOT) }
         val inferred = when (extension) {
