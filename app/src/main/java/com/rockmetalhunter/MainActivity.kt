@@ -415,7 +415,7 @@ class MainActivity : AppCompatActivity() {
             textSize = 12f
             setTextColor(0xFFE1EDF5.toInt())
             setPadding(dp(3), dp(3), dp(3), dp(5))
-            isTextSelectable = true
+            setTextIsSelectable(true)
             setLineSpacing(dp(2).toFloat(), 1.05f)
         }
         val extraInfoScroll = ScrollView(this).apply {
