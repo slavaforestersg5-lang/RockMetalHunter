@@ -86,6 +86,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var shuffleButton: Button
     private lateinit var repeatButton: Button
     private lateinit var coverImage: ImageView
+    private lateinit var coverFallbackVisualizer: TunnelVisualizerView
     private lateinit var coverViewport: FrameLayout
     private var coverExpandedHeightPx: Int = 0
     private var coverHeightAnimator: android.animation.ValueAnimator? = null
@@ -384,6 +385,11 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(1), 0, dp(1), 0)
         }
         coverViewport.addView(coverImage, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        coverFallbackVisualizer = TunnelVisualizerView(this).apply {
+            visibility = View.GONE
+            setPlaying(false)
+        }
+        coverViewport.addView(coverFallbackVisualizer, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
         // Keep album artwork at its original full width and height.
         playerPanel.addView(coverViewport, LinearLayout.LayoutParams(-1, dp(compactCoverHeight)).apply {
             leftMargin = 0; rightMargin = 0; bottomMargin = dp(2)
@@ -470,6 +476,9 @@ class MainActivity : AppCompatActivity() {
         }
         auroraVisualizer = AuroraVisualizerView(this).apply { setPlaying(false) }
         auroraVisualizer.onBeatLevel = { level -> updatePlayerPulse(level) }
+        auroraVisualizer.onWaveformLevels = { levels ->
+            if (::coverFallbackVisualizer.isInitialized) coverFallbackVisualizer.setAudioLevels(levels)
+        }
         playerPanel.addView(auroraVisualizer, LinearLayout.LayoutParams(-1, dp(58)).apply {
             leftMargin = dp(18); rightMargin = dp(18); topMargin = dp(2); bottomMargin = dp(2)
         })
@@ -937,6 +946,7 @@ class MainActivity : AppCompatActivity() {
                     override fun onIsPlayingChanged(isPlaying: Boolean) {
                         playPauseButton.text = if (isPlaying) "⏸" else "▶"
                         if (::auroraVisualizer.isInitialized) auroraVisualizer.setPlaying(isPlaying)
+                        if (::coverFallbackVisualizer.isInitialized) coverFallbackVisualizer.setPlaying(isPlaying)
                     }
                     override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
                         updateShuffleButton(shuffleModeEnabled)
@@ -1673,18 +1683,27 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
+    private fun showCoverFallback(show: Boolean) {
+        if (!::coverFallbackVisualizer.isInitialized) return
+        coverFallbackVisualizer.visibility = if (show) View.VISIBLE else View.GONE
+        coverFallbackVisualizer.setPlaying(show && controller?.isPlaying == true)
+    }
+
     private fun loadCover(imageUrl: String) {
         if (!::coverImage.isInitialized) return
         val requestId = ++coverRequestId
         if (imageUrl.isBlank()) {
-            coverImage.setImageResource(android.R.drawable.ic_media_play)
+            coverImage.setImageDrawable(null)
+            showCoverFallback(true)
             return
         }
+        showCoverFallback(true)
+        coverImage.setImageDrawable(null)
         coverMemoryCache.get(imageUrl)?.let { cached ->
             coverImage.setImageBitmap(cached)
+            showCoverFallback(false)
             return
         }
-        coverImage.setImageResource(android.R.drawable.ic_media_play)
         thumbnailExecutor.execute {
             var connection: HttpURLConnection? = null
             try {
@@ -1739,15 +1758,16 @@ class MainActivity : AppCompatActivity() {
                     runOnUiThread {
                         if (requestId == coverRequestId) {
                             coverImage.setImageBitmap(loaded)
+                            showCoverFallback(false)
                             publishArtworkToMediaSession(imageUrl, bytes)
                         }
                     }
                 } else {
-                    runOnUiThread { if (requestId == coverRequestId) coverImage.setImageResource(android.R.drawable.ic_media_play) }
+                    runOnUiThread { if (requestId == coverRequestId) { coverImage.setImageDrawable(null); showCoverFallback(true) } }
                 }
             } catch (_: Exception) {
                 runOnUiThread {
-                    if (requestId == coverRequestId) coverImage.setImageResource(android.R.drawable.ic_media_play)
+                    if (requestId == coverRequestId) { coverImage.setImageDrawable(null); showCoverFallback(true) }
                 }
             } finally {
                 connection?.disconnect()
@@ -2751,8 +2771,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun findLocalAlbumArtwork(track: Track) {
+        showCoverFallback(true)
         val requestId = ++coverRequestId
-        coverImage.setImageResource(android.R.drawable.ic_media_play)
+        coverImage.setImageDrawable(null)
         thumbnailExecutor.execute {
             try {
                 var artwork = ""
@@ -3574,6 +3595,7 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         progressTask?.let { progressHandler.removeCallbacks(it) }
         if (::auroraVisualizer.isInitialized) auroraVisualizer.stopAnimation()
+        if (::coverFallbackVisualizer.isInitialized) coverFallbackVisualizer.setPlaying(false)
         super.onPause()
     }
 
@@ -3591,6 +3613,7 @@ class MainActivity : AppCompatActivity() {
                 auroraVisualizer.attachToAudioSession(MusicService.currentAudioSessionId)
             }
             auroraVisualizer.setPlaying(controller?.isPlaying == true)
+            if (::coverFallbackVisualizer.isInitialized) coverFallbackVisualizer.setPlaying(controller?.isPlaying == true)
         }
     }
 
