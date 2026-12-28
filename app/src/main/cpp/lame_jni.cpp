@@ -104,8 +104,8 @@ Java_com_rockmetalhunter_LameMp3Encoder_nativeEncodeWav(
     }
     if (input) std::fclose(input);
     if (lame) lame_close(lame);
+    if (error) std::remove(outPath);
     env->ReleaseStringUTFChars(inputPath, inPath);
     env->ReleaseStringUTFChars(outputPath, outPath);
-    if (error) std::remove(outPath);
     return result(env, error);
 }
