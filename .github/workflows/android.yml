@@ -1,6 +1,9 @@
 name: Android APK
+# Build photo-skin branch
 on:
   push:
+    branches: [ "main", "feature/five-photo-skins" ]
+  pull_request:
     branches: [ "main" ]
   workflow_dispatch:
 jobs:
