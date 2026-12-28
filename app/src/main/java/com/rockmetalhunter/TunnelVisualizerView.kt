@@ -33,6 +33,7 @@ class TunnelVisualizerView(context: Context) : View(context) {
     private val polygon = Path()
     private val waveform = FloatArray(96) { 0.02f }
     private var phase = 0f
+    private var mode = "tunnel"
     private var playing = false
     private var attached = false
     private var energy = 0.08f
@@ -58,6 +59,8 @@ class TunnelVisualizerView(context: Context) : View(context) {
         isClickable = false
         isFocusable = false
     }
+
+    fun setMode(value: String) { mode = value; invalidate() }
 
     fun setAudioLevels(levels: FloatArray) {
         if (levels.isEmpty()) return
@@ -110,6 +113,78 @@ class TunnelVisualizerView(context: Context) : View(context) {
         super.onDetachedFromWindow()
     }
 
+
+    private fun drawAurora(canvas: Canvas, w: Float, h: Float, cx: Float, cy: Float, beat: Float) {
+        val colors = intArrayOf(cyan, blue, violet, pink)
+        for (layer in 0..3) {
+            polygon.reset()
+            val baseline = h * (0.38f + layer * 0.075f)
+            val amp = h * (0.07f + beat * 0.12f) * (1f - layer * 0.12f)
+            for (step in 0..100) {
+                val x = w * step / 100f
+                val p = step / 100f
+                val sample = waveform[(p * (waveform.size - 1)).toInt()]
+                val y = baseline + sin(p * 10.0 + phase * 6.0 + layer * 1.3).toFloat() * amp * (0.35f + sample)
+                if (step == 0) polygon.moveTo(x, y) else polygon.lineTo(x, y)
+            }
+            ringPaint.color = colors[layer]
+            ringPaint.alpha = 190 - layer * 25
+            ringPaint.strokeWidth = (2.2f - layer * 0.25f) * density
+            ringPaint.setShadowLayer(8f * density, 0f, 0f, colors[layer])
+            canvas.drawPath(polygon, ringPaint)
+            ringPaint.clearShadowLayer()
+        }
+    }
+
+    private fun drawSpectrum(canvas: Canvas, w: Float, h: Float, beat: Float) {
+        val count = 48
+        val gap = 2f * density
+        val barWidth = ((w - gap * (count - 1)) / count).coerceAtLeast(1f)
+        for (i in 0 until count) {
+            val value = waveform[(i * waveform.size / count).coerceIn(0, waveform.lastIndex)]
+            val barHeight = h * (0.06f + value * 0.78f + beat * 0.08f)
+            val left = i * (barWidth + gap)
+            val top = h - barHeight
+            ringPaint.style = Paint.Style.FILL
+            ringPaint.shader = LinearGradient(left, top, left, h, intArrayOf(cyan, blue, violet), null, Shader.TileMode.CLAMP)
+            canvas.drawRoundRect(left, top, left + barWidth, h, 2f * density, 2f * density, ringPaint)
+            ringPaint.shader = null
+            ringPaint.style = Paint.Style.STROKE
+        }
+    }
+
+    private fun drawPulse(canvas: Canvas, w: Float, h: Float, cx: Float, cy: Float, beat: Float) {
+        val radius = w.coerceAtMost(h) * (0.12f + beat * 0.25f)
+        for (i in 0..5) {
+            val r = radius * (0.55f + i * 0.28f) + ((phase * 45f) % 24f)
+            ringPaint.color = when (i % 4) { 0 -> cyan; 1 -> blue; 2 -> violet; else -> pink }
+            ringPaint.alpha = (180 - i * 18).coerceIn(40, 200)
+            ringPaint.strokeWidth = (1.5f + beat * 2f) * density
+            canvas.drawCircle(cx, cy, r, ringPaint)
+        }
+        glowPaint.color = cyan
+        glowPaint.alpha = (100 + beat * 130).toInt().coerceIn(80, 230)
+        glowPaint.setShadowLayer(18f * density, 0f, 0f, violet)
+        canvas.drawCircle(cx, cy, radius * 0.22f, glowPaint)
+        glowPaint.clearShadowLayer()
+        glowPaint.alpha = 255
+    }
+
+    private fun drawParticles(canvas: Canvas, w: Float, h: Float, cx: Float, cy: Float, beat: Float) {
+        for (i in 0 until 72) {
+            val angle = i * 2.399963
+            val depth = ((i / 72f + phase * (0.35f + beat * 0.8f)) % 1f)
+            val radius = depth * w.coerceAtMost(h) * 0.72f
+            val x = cx + cos(angle + phase * 2.0).toFloat() * radius
+            val y = cy + sin(angle + phase * 2.0).toFloat() * radius
+            val size = (1.1f + waveform[i % waveform.size] * 3.2f) * density
+            glowPaint.color = when (i % 4) { 0 -> cyan; 1 -> blue; 2 -> violet; else -> pink }
+            glowPaint.alpha = (90 + depth * 150).toInt().coerceIn(50, 230)
+            canvas.drawCircle(x, y, size, glowPaint)
+        }
+        glowPaint.alpha = 255
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val w = width.toFloat()
@@ -125,6 +200,13 @@ class TunnelVisualizerView(context: Context) : View(context) {
         val cx = w * (0.5f + 0.025f * sin(phase * 2.0 * PI).toFloat())
         val cy = h * (0.5f + 0.018f * cos(phase * 2.0 * PI).toFloat())
         val beat = if (playing) pulse else 0.06f
+        when (mode) {
+            "aurora" -> { drawAurora(canvas, w, h, cx, cy, beat); return }
+            "spectrum" -> { drawSpectrum(canvas, w, h, beat); return }
+            "pulse" -> { drawPulse(canvas, w, h, cx, cy, beat); return }
+            "particles" -> { drawParticles(canvas, w, h, cx, cy, beat); return }
+            // "auto" intentionally uses the tunnel only while artwork is unavailable.
+        }
         val glowRadius = (w.coerceAtMost(h) * (0.18f + beat * 0.13f)).coerceAtLeast(1f)
         glowPaint.shader = RadialGradient(
             cx, cy, glowRadius,
