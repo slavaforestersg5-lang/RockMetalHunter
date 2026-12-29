@@ -1,7 +1,7 @@
 name: Android APK
 on:
   push:
-    branches: [ "main", "feature/artist-info-and-lyrics", "feature/album-art-metadata-fallback" ]
+    branches: [ "main", "feature/artist-info-and-lyrics", "feature/album-art-metadata-fallback", "feature/manual-visualization-cover-sized" ]
   workflow_dispatch:
 jobs:
   build:
