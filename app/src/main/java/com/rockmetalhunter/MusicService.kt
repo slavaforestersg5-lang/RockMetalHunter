@@ -186,8 +186,11 @@ class MusicService : MediaSessionService() {
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // Dismissing the app task is an explicit close on this app. Clear the
-        // player timeline first so Media3 no longer has an active media item.
+        // A task dismissal is an explicit close. Clear the playlist immediately,
+        // but do not release the session while the Activity controller may still
+        // be bound. MainActivity releases that controller during onDestroy().
+        sleepRunnable?.let { sleepHandler.removeCallbacks(it) }
+        sleepRunnable = null
         try {
             player.playWhenReady = false
             player.pause()
@@ -195,12 +198,17 @@ class MusicService : MediaSessionService() {
             player.stop()
         } catch (_: Exception) { }
 
-        // Let MediaSessionService run its own notification/session cleanup after
-        // playback has become inactive, then release remaining audio resources.
-        try {
-            super.onTaskRemoved(rootIntent)
-        } catch (_: Exception) { }
-        closePlaybackAndService()
+        // Allow the Activity's asynchronous MediaController release to unbind.
+        // Then use Media3's supported shutdown path: it removes the media
+        // notification, stops foreground mode and stops this service.
+        sleepHandler.postDelayed({
+            try {
+                pauseAllPlayersAndStopSelf()
+            } catch (_: Exception) {
+                try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) { }
+                stopSelf()
+            }
+        }, 750L)
     }
 
     override fun onDestroy() {
