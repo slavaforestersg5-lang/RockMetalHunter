@@ -2237,6 +2237,7 @@ class MainActivity : AppCompatActivity() {
                     if (favorites.containsKey(track.id)) favorites.remove(track.id) else favorites[track.id] = track
                     saveFavorites()
                     favoritesButton.text = "★ ОБРАНЕ (" + favorites.size + ")"
+                    if (activeTrack?.id == track.id) refreshFavoriteStar(animate = true)
                     refreshLabel()
                     if (showingFavorites) renderFavorites()
                 }
