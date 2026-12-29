@@ -88,6 +88,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var coverImage: ImageView
     private lateinit var coverFallbackVisualizer: TunnelVisualizerView
     private var selectedVisualization = "tunnel"
+    private var visualizationEnabled = false
     private lateinit var coverViewport: FrameLayout
     private var coverExpandedHeightPx: Int = 0
     private var coverHeightAnimator: android.animation.ValueAnimator? = null
@@ -151,6 +152,7 @@ class MainActivity : AppCompatActivity() {
         uiScale = minOf(screenWidthDp / 393f, screenHeightDp / 850f).coerceIn(0.68f, 1.0f)
         selectedSkin = getSharedPreferences("rockmetal", MODE_PRIVATE).getInt("player_skin", 4).coerceIn(0, skins.lastIndex)
         selectedVisualization = getSharedPreferences("rockmetal", MODE_PRIVATE).getString("player_visualization", "tunnel") ?: "tunnel"
+        visualizationEnabled = getSharedPreferences("rockmetal", MODE_PRIVATE).getBoolean("player_visualization_enabled", false)
         loadFavorites()
         loadHistory()
         loadLocalLibrary()
@@ -1687,8 +1689,11 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
-    private fun showCoverFallback(show: Boolean) {
+    // A visualization is shown only after the user explicitly enables it in the picker,
+    // and only while no album artwork is available. Its FrameLayout fills coverViewport.
+    private fun showCoverFallback(noArtwork: Boolean) {
         if (!::coverFallbackVisualizer.isInitialized) return
+        val show = noArtwork && visualizationEnabled
         coverFallbackVisualizer.visibility = if (show) View.VISIBLE else View.GONE
         coverFallbackVisualizer.setPlaying(show && controller?.isPlaying == true)
     }
@@ -3497,18 +3502,21 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showVisualizationPicker() {
-        val modes = arrayOf("Політ крізь тунель", "Aurora — хвилі", "Spectrum — спектр", "Pulse — імпульси", "Particles — частинки", "Автоматично: обкладинка / тунель")
-        val values = arrayOf("tunnel", "aurora", "spectrum", "pulse", "particles", "auto")
-        val current = values.indexOf(selectedVisualization).coerceAtLeast(0)
+        val modes = arrayOf("Вимкнено", "Політ крізь тунель", "Aurora — хвилі", "Spectrum — спектр", "Pulse — імпульси", "Particles — частинки")
+        val values = arrayOf("tunnel", "tunnel", "aurora", "spectrum", "pulse", "particles")
+        val current = if (visualizationEnabled) values.indexOf(selectedVisualization).coerceAtLeast(1) else 0
         AlertDialog.Builder(this)
             .setTitle("Візуалізація обкладинки")
             .setSingleChoiceItems(modes, current) { dialog, which ->
-                selectedVisualization = values[which]
+                visualizationEnabled = which != 0
+                if (visualizationEnabled) selectedVisualization = values[which]
                 getSharedPreferences("rockmetal", MODE_PRIVATE).edit()
-                    .putString("player_visualization", selectedVisualization).apply()
+                    .putString("player_visualization", selectedVisualization)
+                    .putBoolean("player_visualization_enabled", visualizationEnabled).apply()
                 if (::coverFallbackVisualizer.isInitialized) {
                     coverFallbackVisualizer.setMode(selectedVisualization)
                     coverFallbackVisualizer.resetMotion()
+                    showCoverFallback(coverImage.drawable == null)
                 }
                 dialog.dismiss()
                 Toast.makeText(this, "Візуалізація: ${modes[which]}", Toast.LENGTH_SHORT).show()
