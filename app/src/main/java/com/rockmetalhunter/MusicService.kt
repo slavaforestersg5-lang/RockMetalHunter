@@ -184,22 +184,12 @@ class MusicService : MediaSessionService() {
         stopSelf()
     }
 
-    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // Do not use android:stopWithTask for this service: Media3 must receive this
-        // callback so it can disable its paused-session foreground timeout correctly.
-        // This is only called when the task is dismissed, not when the app is minimized.
-        sleepRunnable?.let { sleepHandler.removeCallbacks(it) }
-        sleepRunnable = null
-
-        try {
-            // Media3 disables its user-engaged timeout and stops the service immediately.
-            // onDestroy() below then releases the session and player, removing the card.
-            pauseAllPlayersAndStopSelf()
-        } catch (_: Exception) {
-            // Keep a fallback for devices where the player looper is not the main looper.
-            closePlaybackAndService()
-        }
+        // This callback is delivered only when the task is dismissed from Recents.
+        // Do not wait for onDestroy(): MediaSessionService may remain bound briefly
+        // while the Activity's MediaController is being released. Release the session,
+        // player, playlist and foreground notification synchronously here.
+        closePlaybackAndService()
     }
 
     override fun onDestroy() {
@@ -220,9 +210,7 @@ class MusicService : MediaSessionService() {
             playerReleased = true
         }
         currentAudioSessionId = 0
-        // The service is configured with stopWithTask=true so Android also destroys
-        // it when the user dismisses the app task while playback is paused.
-        // Remove only this service's foreground media notification.
+        // Remove this service's foreground media notification during final cleanup.
         try {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } catch (_: Exception) { }
