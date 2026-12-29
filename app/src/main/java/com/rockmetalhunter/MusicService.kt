@@ -210,8 +210,12 @@ class MusicService : MediaSessionService() {
             playerReleased = true
         }
         currentAudioSessionId = 0
-        // MediaSessionService owns its playback notification lifecycle.
-        // Do not cancel app notifications globally or remove the media card here.
+        // The service is configured with stopWithTask=true so Android also destroys
+        // it when the user dismisses the app task while playback is paused.
+        // Remove only this service's foreground media notification.
+        try {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } catch (_: Exception) { }
         super.onDestroy()
     }
 }
