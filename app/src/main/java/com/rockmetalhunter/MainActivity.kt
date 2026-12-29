@@ -962,6 +962,7 @@ class MainActivity : AppCompatActivity() {
                         }
                         if (currentTrack != null) {
                             activeTrack = currentTrack
+                            refreshFavoriteStar(animate = true)
                             infoLyricsRow.visibility = View.VISIBLE
                             updateAudioInfo(currentTrack)
                             saveLastPlayback(p = controller, trackOverride = currentTrack)
@@ -3206,6 +3207,7 @@ class MainActivity : AppCompatActivity() {
             status.text = "Відновлено список: ${restoredQueue.size} треків"
             val restoredTrack = restoredQueue[restoredIndex]
             activeTrack = restoredTrack
+            refreshFavoriteStar(animate = false)
             infoLyricsRow.visibility = View.VISIBLE
             val restoredArtwork = restoredTrack.artwork.ifBlank {
                 p.currentMediaItem?.mediaMetadata?.artworkUri?.toString().orEmpty()
@@ -3389,6 +3391,7 @@ class MainActivity : AppCompatActivity() {
                 .build()
             playbackQueue = emptyList()
             activeTrack = null
+            refreshFavoriteStar(animate = true)
             infoLyricsRow.visibility = View.GONE
             hideExtraInfoPanel()
             player.setMediaItem(item)
