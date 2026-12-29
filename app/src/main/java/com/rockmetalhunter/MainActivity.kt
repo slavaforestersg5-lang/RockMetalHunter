@@ -3284,6 +3284,22 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun refreshFavoritesCount() {
+        val label = "★ ОБРАНЕ (${favorites.size})"
+        if (::favoritesButton.isInitialized) {
+            favoritesButton.text = label
+        }
+        (navigationDrawer as? ViewGroup)?.let { drawer ->
+            for (index in 0 until drawer.childCount) {
+                val item = drawer.getChildAt(index)
+                if (item is TextView && item.text.toString().startsWith("★  Обране")) {
+                    item.text = "★  Обране (${favorites.size})"
+                    break
+                }
+            }
+        }
+    }
+
     private fun toggleActiveFavorite() {
         val track = activeTrack
         if (track == null) {
