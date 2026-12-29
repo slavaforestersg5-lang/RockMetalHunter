@@ -89,6 +89,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var coverViewport: FrameLayout
     private var coverExpandedHeightPx: Int = 0
     private var coverHeightAnimator: android.animation.ValueAnimator? = null
+    private var lastResponsivePanelHeight: Int = 0
     private lateinit var coverRow: LinearLayout
     private lateinit var extraInfoPanel: LinearLayout
     private lateinit var extraInfoText: TextView
@@ -856,6 +857,13 @@ class MainActivity : AppCompatActivity() {
         radioPanel.translationX = resources.displayMetrics.widthPixels.toFloat()
         root.addView(radioPanel, FrameLayout.LayoutParams(drawerWidth, -1, Gravity.END))
         radioDrawer = radioPanel
+        // Recalculate the artwork area from the real measured player viewport.
+        // This keeps the cover and the information panel inside the frame on short screens.
+        playerPanel.addOnLayoutChangeListener { _, _, top, _, bottom, _, oldTop, _, oldBottom ->
+            val newHeight = bottom - top
+            val oldHeight = oldBottom - oldTop
+            if (newHeight > 0 && newHeight != oldHeight) updateResponsiveCoverHeight()
+        }
         setContentView(root)
         applySkin()
         horizontalPages.post { horizontalPages.scrollTo(0, 0) }
@@ -961,6 +969,30 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun updateResponsiveCoverHeight() {
+        if (!::playerPanel.isInitialized || !::coverViewport.isInitialized || !::extraInfoPanel.isInitialized) return
+        val panelHeight = playerPanel.height
+        if (panelHeight <= 0 || panelHeight == lastResponsivePanelHeight) return
+        lastResponsivePanelHeight = panelHeight
+
+        // Measure the visible fixed controls instead of assuming every phone has
+        // the same status/navigation bars or usable vertical space.
+        var fixedContentHeight = playerPanel.paddingTop + playerPanel.paddingBottom
+        for (index in 0 until playerPanel.childCount) {
+            val child = playerPanel.getChildAt(index)
+            if (child === coverViewport || child === extraInfoPanel || child.visibility == View.GONE) continue
+            val params = child.layoutParams as? LinearLayout.LayoutParams
+            if ((params?.weight ?: 0f) > 0f) continue
+            fixedContentHeight += child.measuredHeight + (params?.topMargin ?: 0) + (params?.bottomMargin ?: 0)
+        }
+        val minimumSpacer = dp(8)
+        val availableForCover = (panelHeight - fixedContentHeight - minimumSpacer).coerceAtLeast(dp(80))
+        val heightBasedTarget = dp((resources.configuration.screenHeightDp * 0.42f).toInt().coerceIn(180, 350))
+        val responsiveHeight = minOf(heightBasedTarget, availableForCover).coerceAtLeast(dp(80))
+        coverExpandedHeightPx = responsiveHeight
+        if (extraInfoPanel.visibility != View.VISIBLE) animateCoverHeight(responsiveHeight)
+    }
+
     private fun animateCoverHeight(targetHeightPx: Int) {
         if (!::coverViewport.isInitialized) return
         coverHeightAnimator?.cancel()
@@ -1008,12 +1040,14 @@ class MainActivity : AppCompatActivity() {
         extraInfoPanel.layoutParams = extraInfoPanel.layoutParams.apply { height = dp(0) }
 
         // Keep the main window geometry unchanged. Only the artwork is reduced.
-        val compactHeight = (coverExpandedHeightPx - dp(148)).coerceAtLeast(dp(120))
+        val minimumCoverHeight = dp(80)
+        val adaptiveReduction = minOf(dp(148), (coverExpandedHeightPx * 0.45f).toInt())
+        val compactHeight = (coverExpandedHeightPx - adaptiveReduction).coerceAtLeast(minimumCoverHeight)
         animateCoverHeight(compactHeight)
         extraInfoPanel.postDelayed({
             if (extraInfoPanel.visibility != View.VISIBLE) return@postDelayed
             val seekRowTop = playbackTimeRow?.top ?: return@postDelayed
-            val availableHeight = (seekRowTop - extraInfoPanel.top - dp(4)).coerceAtLeast(dp(120))
+            val availableHeight = (seekRowTop - extraInfoPanel.top - dp(4)).coerceAtLeast(dp(80))
             extraInfoPanel.layoutParams = extraInfoPanel.layoutParams.apply { height = availableHeight }
             extraInfoText.post { (extraInfoText.parent as? ScrollView)?.scrollTo(0, 0) }
         }, 240L)
