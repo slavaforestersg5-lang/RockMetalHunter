@@ -1,7 +1,7 @@
 name: Android APK
 on:
   push:
-    branches: [ "main", "feature/artist-info-and-lyrics", "fix/artist-biography-exact-match" ]
+    branches: [ "main", "feature/artist-info-and-lyrics", "fix/artist-biography-exact-match", "feature/top-favorite-star" ]
   workflow_dispatch:
 jobs:
   build:
