@@ -38,12 +38,12 @@ class MusicLinkDownloadActivity : AppCompatActivity() {
             setPadding(0, 0, 0, 18)
         })
         root.addView(TextView(this).apply {
-            text = "Встав пряме посилання на аудіофайл (MP3, M4A, FLAC, WAV або OGG)."
+            text = "Встав посилання Spotify, щоб знайти трек у доступних джерелах, або пряме посилання на аудіофайл (MP3, M4A, FLAC, WAV, OGG)."
             textSize = 14f
             setTextColor(0xFFE0E8F0.toInt())
         })
         linkInput = EditText(this).apply {
-            hint = "https://сайт/назва-пісні.mp3"
+            hint = "Spotify або пряме посилання на MP3"
             setSingleLine(true)
             setTextColor(0xFFFFFFFF.toInt())
             setHintTextColor(0xFF91A4B8.toInt())
@@ -78,6 +78,10 @@ class MusicLinkDownloadActivity : AppCompatActivity() {
         val uri = try { Uri.parse(raw) } catch (_: Exception) { null }
         if (uri == null || uri.scheme !in listOf("http", "https") || uri.host.isNullOrBlank()) {
             status.text = "Введи коректне посилання HTTPS або HTTP."
+            return
+        }
+        if (isSpotifyTrackLink(uri)) {
+            resolveSpotifyTrack(raw)
             return
         }
         if (isYouTubeHost(uri.host!!)) {
@@ -149,6 +153,70 @@ class MusicLinkDownloadActivity : AppCompatActivity() {
                 }
             } finally {
                 connection?.disconnect()
+            }
+        }.start()
+    }
+
+    private fun isSpotifyTrackLink(uri: Uri): Boolean {
+        val host = uri.host?.lowercase(Locale.ROOT).orEmpty()
+        return (host == "open.spotify.com" || host.endsWith(".spotify.com")) &&
+            uri.pathSegments.firstOrNull() == "track" &&
+            uri.pathSegments.getOrNull(1)?.isNotBlank() == true
+    }
+
+    private fun resolveSpotifyTrack(raw: String) {
+        downloadButton.isEnabled = false
+        status.text = "Отримую назву, виконавця та обкладинку Spotify…"
+        Thread {
+            try {
+                val apiUrl = "https://api.song.link/v1-alpha.1/links?url=" +
+                    java.net.URLEncoder.encode(raw.substringBefore('?'), "UTF-8")
+                val connection = (URL(apiUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 12000
+                    readTimeout = 18000
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", "RockMetalHunter/1.0")
+                    setRequestProperty("Accept", "application/json")
+                }
+                val payload = try {
+                    if (connection.responseCode !in 200..299) {
+                        throw IllegalStateException("Сервіс метаданих відповів: HTTP ${connection.responseCode}")
+                    }
+                    connection.inputStream.bufferedReader().use { it.readText() }
+                } finally {
+                    connection.disconnect()
+                }
+                val root = org.json.JSONObject(payload)
+                val entities = root.optJSONObject("entitiesByUniqueId")
+                    ?: throw IllegalStateException("Spotify не повернув дані про композицію.")
+                var title = ""
+                var artist = ""
+                var artwork = ""
+                val keys = entities.keys()
+                while (keys.hasNext()) {
+                    val entity = entities.optJSONObject(keys.next()) ?: continue
+                    if (entity.optString("type") != "song") continue
+                    title = entity.optString("title").trim()
+                    artist = entity.optString("artistName").trim()
+                    artwork = entity.optString("thumbnailUrl").trim()
+                    if (title.isNotBlank() && artist.isNotBlank()) break
+                }
+                if (title.isBlank() || artist.isBlank()) {
+                    throw IllegalStateException("Не вдалося визначити виконавця Spotify. Спробуй посилання на окремий трек.")
+                }
+                val result = Intent()
+                    .putExtra("spotify_title", title)
+                    .putExtra("spotify_artist", artist)
+                    .putExtra("spotify_artwork", artwork)
+                mainHandler.post {
+                    setResult(Activity.RESULT_OK, result)
+                    finish()
+                }
+            } catch (error: Exception) {
+                mainHandler.post {
+                    status.text = error.localizedMessage ?: "Не вдалося отримати дані Spotify."
+                    downloadButton.isEnabled = true
+                }
             }
         }.start()
     }
