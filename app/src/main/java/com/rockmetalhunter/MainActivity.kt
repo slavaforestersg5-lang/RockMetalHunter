@@ -254,7 +254,7 @@ class MainActivity : AppCompatActivity() {
             private val outline = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                 color = 0xFFEAF7FF.toInt()
                 style = android.graphics.Paint.Style.STROKE
-                strokeWidth = dp(1.8f)
+                strokeWidth = dp(2).toFloat()
                 strokeJoin = android.graphics.Paint.Join.ROUND
                 strokeCap = android.graphics.Paint.Cap.ROUND
             }
@@ -953,7 +953,7 @@ class MainActivity : AppCompatActivity() {
                         playerArtist.text = artist
                         val currentTrack = mediaItem?.let { item ->
                             val id = item.mediaId
-                            playbackQueue.firstOrNull { it.id == id }
+                            if (id.startsWith("radio:")) null else playbackQueue.firstOrNull { it.id == id }
                                 ?: currentTracks.firstOrNull { it.id == id }
                                 ?: localLibrary[id]
                                 ?: favorites[id]
@@ -961,9 +961,9 @@ class MainActivity : AppCompatActivity() {
                                 ?: Track(id, title, artist, item.localConfiguration?.uri?.toString().orEmpty(),
                                     item.mediaMetadata.artworkUri?.toString().orEmpty(), item.mediaMetadata.albumTitle?.toString().orEmpty())
                         }
+                        activeTrack = currentTrack
+                        refreshFavoriteStar(animate = true)
                         if (currentTrack != null) {
-                            activeTrack = currentTrack
-                            refreshFavoriteStar(animate = true)
                             infoLyricsRow.visibility = View.VISIBLE
                             updateAudioInfo(currentTrack)
                             saveLastPlayback(p = controller, trackOverride = currentTrack)
