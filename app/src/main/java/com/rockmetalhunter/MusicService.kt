@@ -186,10 +186,20 @@ class MusicService : MediaSessionService() {
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // This callback runs when the user removes the app task from Recents.
-        // Normal backgrounding does not call it, so playback notifications remain
-        // available while the app is simply minimized.
-        closePlaybackAndService()
+        // Do not use android:stopWithTask for this service: Media3 must receive this
+        // callback so it can disable its paused-session foreground timeout correctly.
+        // This is only called when the task is dismissed, not when the app is minimized.
+        sleepRunnable?.let { sleepHandler.removeCallbacks(it) }
+        sleepRunnable = null
+
+        try {
+            // Media3 disables its user-engaged timeout and stops the service immediately.
+            // onDestroy() below then releases the session and player, removing the card.
+            pauseAllPlayersAndStopSelf()
+        } catch (_: Exception) {
+            // Keep a fallback for devices where the player looper is not the main looper.
+            closePlaybackAndService()
+        }
     }
 
     override fun onDestroy() {
