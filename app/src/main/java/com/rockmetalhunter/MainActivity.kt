@@ -2412,10 +2412,27 @@ class MainActivity : AppCompatActivity() {
     private fun showEqualizerDialog() {
         val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(10), dp(18), dp(8)) }
         val allPresets = builtInEqPresets() + loadCustomEqPresets()
+        val eqPrefs = getSharedPreferences("rockmetal", MODE_PRIVATE)
+        var selectedPresetName = eqPrefs.getString("eq_selected_preset", "Рок") ?: "Рок"
+        var bassBoostEnabled = eqPrefs.getBoolean("eq_bass_boost", false)
+        var trebleBoostEnabled = eqPrefs.getBoolean("eq_treble_boost", false)
         val presetPicker = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, allPresets.map { it.name })
         }
         layout.addView(TextView(this).apply { text = "ГОТОВІ ТА ЗБЕРЕЖЕНІ ПРЕСЕТИ"; textSize = 11f; setTextColor(0xFFFF8057.toInt()) })
+        val boostRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        fun styleBoostButton(button: Button, enabled: Boolean, label: String) {
+            button.text = "$label  ${if (enabled) "ON" else "OFF"}"
+            button.setTextColor(if (enabled) 0xFF07121D.toInt() else 0xFFE0E0E0.toInt())
+            button.background = roundedBackground(if (enabled) 0xFF35D6A0.toInt() else 0xFF182536.toInt(), if (enabled) 0xFF8BFFE0.toInt() else 0xFF496174.toInt())
+        }
+        val bassBoostButton = Button(this).apply { isAllCaps = false; textSize = 12f; setPadding(dp(4), 0, dp(4), 0) }
+        val trebleBoostButton = Button(this).apply { isAllCaps = false; textSize = 12f; setPadding(dp(4), 0, dp(4), 0) }
+        styleBoostButton(bassBoostButton, bassBoostEnabled, "БАС +")
+        styleBoostButton(trebleBoostButton, trebleBoostEnabled, "ТРЕБЛ +")
+        boostRow.addView(bassBoostButton, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(5) })
+        boostRow.addView(trebleBoostButton, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(5) })
+        layout.addView(boostRow)
         layout.addView(presetPicker)
         val names = listOf("60 Гц · Саббас", "150 Гц · Бас", "400 Гц · Нижня середина", "1 кГц · Середина", "2,4 кГц · Присутність", "6 кГц · Верхня середина", "15 кГц · Високі")
         val sliders = ArrayList<SeekBar>()
@@ -2434,18 +2451,44 @@ class MainActivity : AppCompatActivity() {
             }
             sliders.add(seek); layout.addView(label); layout.addView(seek)
         }
+        fun adjustedPresetLevels(preset: EqPreset): IntArray = preset.levels.copyOf().also { levels ->
+            if (bassBoostEnabled) levels[0] = (levels[0] + 500).coerceAtMost(1500)
+            if (trebleBoostEnabled) levels[6] = (levels[6] + 500).coerceAtMost(1500)
+        }
         fun applyPreset(preset: EqPreset) {
-            preset.levels.forEachIndexed { index, level -> sliders[index].progress = (level / 100 + 15).coerceIn(0, 30) }
+            selectedPresetName = preset.name
+            eqPrefs.edit().putString("eq_selected_preset", selectedPresetName).apply()
+            val levels = adjustedPresetLevels(preset)
+            levels.forEachIndexed { index, level -> sliders[index].progress = (level / 100 + 15).coerceIn(0, 30) }
             if (preset.custom) {
                 val intent = android.content.Intent(this, MusicService::class.java).apply {
                     action = MusicService.ACTION_EQ_CUSTOM
-                    putExtra("levels", preset.levels)
+                    putExtra("levels", levels)
                 }
                 try { startService(intent) } catch (_: Exception) { status.text = "Помилка еквалайзера" }
             } else {
                 sendEqualizerCommand(MusicService.ACTION_EQ_PRESET, preset = builtInEqPresets().indexOfFirst { it.name == preset.name }.coerceAtLeast(0))
+                if (bassBoostEnabled) sendEqualizerCommand(MusicService.ACTION_EQ_BAND, band = 0, level = levels[0])
+                if (trebleBoostEnabled) sendEqualizerCommand(MusicService.ACTION_EQ_BAND, band = 6, level = levels[6])
             }
         }
+        fun refreshBoosts() {
+            styleBoostButton(bassBoostButton, bassBoostEnabled, "БАС +")
+            styleBoostButton(trebleBoostButton, trebleBoostEnabled, "ТРЕБЛ +")
+            val selected = allPresets.getOrNull(presetPicker.selectedItemPosition) ?: allPresets.firstOrNull { it.name == selectedPresetName } ?: allPresets.firstOrNull()
+            if (selected != null) applyPreset(selected)
+        }
+        bassBoostButton.setOnClickListener {
+            bassBoostEnabled = !bassBoostEnabled
+            eqPrefs.edit().putBoolean("eq_bass_boost", bassBoostEnabled).apply()
+            refreshBoosts()
+        }
+        trebleBoostButton.setOnClickListener {
+            trebleBoostEnabled = !trebleBoostEnabled
+            eqPrefs.edit().putBoolean("eq_treble_boost", trebleBoostEnabled).apply()
+            refreshBoosts()
+        }
+        presetPicker.setSelection(allPresets.indexOfFirst { it.name == selectedPresetName }.takeIf { it >= 0 } ?: 0)
         presetPicker.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
