@@ -186,12 +186,9 @@ class MusicService : MediaSessionService() {
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // Keep the media session and its system playback card alive when playback
-        // is active, even if the user dismisses the app from Recents.
-        if (!isClosing && (player.isPlaying || player.playWhenReady)) {
-            super.onTaskRemoved(rootIntent)
-            return
-        }
+        // Removing the app task from Recents is treated as an explicit full close.
+        // Do not keep an active MediaSessionService alive: it would leave the
+        // system media card in the notification shade after the app is closed.
         closePlaybackAndService()
     }
 
