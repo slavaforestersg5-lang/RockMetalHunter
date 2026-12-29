@@ -208,7 +208,7 @@ class MusicLinkDownloadActivity : AppCompatActivity() {
                             var score = 0
                             if (normalizedEmbed.contains(normalizedTitle) || normalizedTitle.contains(normalizedEmbed)) score += 5
                             if (normalizedEmbed.contains(artist.lowercase(Locale.ROOT))) score += 3
-                            if (score > bestScore) {
+                            if (score >= 5 && score > bestScore) {
                                 bestScore = score
                                 trackName = candidate
                                 artistName = artist
