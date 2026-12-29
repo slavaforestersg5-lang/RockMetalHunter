@@ -4,7 +4,6 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.media.audiofx.Equalizer
-import android.app.NotificationManager
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -182,15 +181,17 @@ class MusicService : MediaSessionService() {
         try {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } catch (_: Exception) { }
-        try {
-            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancelAll()
-        } catch (_: Exception) { }
         stopSelf()
     }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // Removing the task from Recents is an explicit full-close action.
+        // Keep the media session and its system playback card alive when playback
+        // is active, even if the user dismisses the app from Recents.
+        if (!isClosing && (player.isPlaying || player.playWhenReady)) {
+            super.onTaskRemoved(rootIntent)
+            return
+        }
         closePlaybackAndService()
     }
 
@@ -212,12 +213,8 @@ class MusicService : MediaSessionService() {
             playerReleased = true
         }
         currentAudioSessionId = 0
-        try {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-        } catch (_: Exception) { }
-        try {
-            (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancelAll()
-        } catch (_: Exception) { }
+        // MediaSessionService owns its playback notification lifecycle.
+        // Do not cancel app notifications globally or remove the media card here.
         super.onDestroy()
     }
 }
