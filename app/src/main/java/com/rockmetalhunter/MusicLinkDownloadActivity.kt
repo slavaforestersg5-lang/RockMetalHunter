@@ -53,13 +53,13 @@ class MusicLinkDownloadActivity : AppCompatActivity() {
         }
         root.addView(linkInput, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 18 })
         downloadButton = Button(this).apply {
-            text = "ЗАВАНТАЖИТИ"
+            text = "ЗНАЙТИ / ЗАВАНТАЖИТИ"
             isAllCaps = false
             setOnClickListener { startDownload() }
         }
         root.addView(downloadButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 14 })
         status = TextView(this).apply {
-            text = "Файл буде збережено в папку Music/Download mp3 та додано до «Моя музика»."
+            text = "Spotify: пошук композиції в доступних джерелах. Прямі аудіофайли: збереження в Music/Download mp3 та «Моя музика»."
             textSize = 13f
             setTextColor(0xFFB8C8D8.toInt())
             setPadding(0, 18, 0, 0)
