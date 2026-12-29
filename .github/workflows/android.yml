@@ -1,4 +1,5 @@
 name: Android APK
+# Build the latest branch head
 on:
   push:
     branches: [ "main", "feature/artist-info-and-lyrics", "fix/artist-biography-exact-match", "feature/top-favorite-star" ]
