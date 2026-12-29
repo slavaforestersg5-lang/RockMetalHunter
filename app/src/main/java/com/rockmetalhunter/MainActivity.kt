@@ -140,6 +140,7 @@ class MainActivity : AppCompatActivity() {
     private val history = LinkedHashMap<String, Track>()
     private val localLibrary = LinkedHashMap<String, Track>()
     private val AUDIO_PICK_REQUEST = 4102
+    private val MUSIC_LINK_DOWNLOAD_REQUEST = 4104
     private val STEM_SEPARATION_REQUEST = 4103
     private var resumePlaybackAfterStem = false
 
@@ -826,6 +827,9 @@ class MainActivity : AppCompatActivity() {
         addDrawerItem("♫  Еквалайзер") { showEqualizerDialog() }
         addDrawerItem("🎚  Розділення треків") { openStemSeparation() }
         addDrawerItem("◷  Таймер сну") { showSleepTimerDialog() }
+        addDrawerItem("⬇  Завантажити за посиланням") {
+            startActivityForResult(android.content.Intent(this, MusicLinkDownloadActivity::class.java), MUSIC_LINK_DOWNLOAD_REQUEST)
+        }
         addDrawerItem("♫  Моя музика") { showLocalLibrary() }
         addDrawerItem("⚙  Оформлення плеєра") { showSkinPicker() }
         drawer.translationX = -drawerWidth.toFloat()
@@ -2946,6 +2950,24 @@ class MainActivity : AppCompatActivity() {
         if (requestCode == STEM_SEPARATION_REQUEST) {
             if (resumePlaybackAfterStem) controller?.play()
             resumePlaybackAfterStem = false
+            return
+        }
+        if (requestCode == MUSIC_LINK_DOWNLOAD_REQUEST) {
+            if (resultCode == RESULT_OK) {
+                val uri = data?.data
+                if (uri != null) {
+                    val displayName = try {
+                        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                            if (cursor.moveToFirst()) cursor.getString(0).orEmpty() else "Завантажений трек"
+                        }.orEmpty().ifBlank { "Завантажений трек" }
+                    } catch (_: Exception) { "Завантажений трек" }
+                    val track = readLocalTrack(uri, displayName)
+                    localLibrary[track.id] = track
+                    saveLocalLibrary()
+                    showLocalLibrary()
+                    status.text = "Завантажено до «Моя музика»: ${track.name}"
+                }
+            }
             return
         }
         if (requestCode != AUDIO_PICK_REQUEST || resultCode != RESULT_OK || data == null) return
