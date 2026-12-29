@@ -535,6 +535,7 @@ class MainActivity : AppCompatActivity() {
             gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(12), 0, dp(12), 0)
         }
+        infoLyricsRow.visibility = View.GONE
         val artistInfoButton = compactPlayerAction("ⓘ", "Інформація про виконавця") {
             if (extraInfoPanel.visibility == View.VISIBLE && extraInfoMode == "artist") hideExtraInfoPanel()
             else showArtistInfoPanel()
@@ -917,6 +918,7 @@ class MainActivity : AppCompatActivity() {
                         }
                         if (currentTrack != null) {
                             activeTrack = currentTrack
+                            infoLyricsRow.visibility = View.VISIBLE
                             updateAudioInfo(currentTrack)
                             saveLastPlayback(p = controller, trackOverride = currentTrack)
                             if (extraInfoPanel.visibility == View.VISIBLE) {
@@ -984,7 +986,8 @@ class MainActivity : AppCompatActivity() {
         if (::auroraVisualizer.isInitialized) auroraVisualizer.visibility = View.VISIBLE
         if (::playerTrackTitle.isInitialized) playerTrackTitle.visibility = View.VISIBLE
         if (::playerArtist.isInitialized) playerArtist.visibility = View.VISIBLE
-        if (::infoLyricsRow.isInitialized) infoLyricsRow.visibility = View.VISIBLE
+        if (::infoLyricsRow.isInitialized) infoLyricsRow.visibility =
+            if (activeTrack != null) View.VISIBLE else View.GONE
         animateCoverHeight(coverExpandedHeightPx)
     }
 
@@ -3158,6 +3161,7 @@ class MainActivity : AppCompatActivity() {
             status.text = "Відновлено список: ${restoredQueue.size} треків"
             val restoredTrack = restoredQueue[restoredIndex]
             activeTrack = restoredTrack
+            infoLyricsRow.visibility = View.VISIBLE
             val restoredArtwork = restoredTrack.artwork.ifBlank {
                 p.currentMediaItem?.mediaMetadata?.artworkUri?.toString().orEmpty()
             }
@@ -3305,6 +3309,7 @@ class MainActivity : AppCompatActivity() {
                 .build()
             playbackQueue = emptyList()
             activeTrack = null
+            infoLyricsRow.visibility = View.GONE
             hideExtraInfoPanel()
             player.setMediaItem(item)
             player.prepare()
