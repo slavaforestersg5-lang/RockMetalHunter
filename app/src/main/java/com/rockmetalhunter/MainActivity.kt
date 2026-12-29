@@ -80,6 +80,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var horizontalPages: HorizontalScrollView
     private lateinit var status: TextView
     private lateinit var favoritesButton: Button
+    private var favoritesDrawerButton: Button? = null
     private lateinit var favoriteStarButton: View
     private var favoriteStarProgress = 0f
     private lateinit var searchInput: EditText
@@ -794,7 +795,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(dp(4), dp(4), 0, dp(18))
         }
         drawer.addView(drawerHeader)
-        fun addDrawerItem(label: String, action: () -> Unit) {
+        fun addDrawerItem(label: String, action: () -> Unit): Button {
             val item = Button(this).apply {
                 text = label
                 textSize = 13f
@@ -807,8 +808,9 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener { closeNavigationDrawer(); action() }
             }
             drawer.addView(item, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(8) })
+            return item
         }
-        addDrawerItem("★  Обране (${favorites.size})") { openFavoritesFromDrawer() }
+        favoritesDrawerButton = addDrawerItem("★  Обране (${favorites.size})") { openFavoritesFromDrawer() }
         addDrawerItem("♫  Останній список") { openSavedPlaybackList() }
         drawer.addView(Button(this).apply {
             text = "📻  Радіо"
@@ -2236,7 +2238,7 @@ class MainActivity : AppCompatActivity() {
                 setOnClickListener {
                     if (favorites.containsKey(track.id)) favorites.remove(track.id) else favorites[track.id] = track
                     saveFavorites()
-                    favoritesButton.text = "★ ОБРАНЕ (" + favorites.size + ")"
+                    refreshFavoritesCount()
                     if (activeTrack?.id == track.id) refreshFavoriteStar(animate = true)
                     refreshLabel()
                     if (showingFavorites) renderFavorites()
@@ -3252,6 +3254,12 @@ class MainActivity : AppCompatActivity() {
         getSharedPreferences("rockmetal", MODE_PRIVATE).edit().putString("history", array.toString()).apply()
     }
 
+    private fun refreshFavoritesCount() {
+        val count = favorites.size
+        if (::favoritesButton.isInitialized) favoritesButton.text = "★ ОБРАНЕ ($count)"
+        favoritesDrawerButton?.text = "★  Обране ($count)"
+    }
+
     private fun loadFavorites() {
         try {
             val array = JSONArray(getSharedPreferences("rockmetal", MODE_PRIVATE).getString("favorites", "[]"))
@@ -3293,7 +3301,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (favorites.containsKey(track.id)) favorites.remove(track.id) else favorites[track.id] = track
         saveFavorites()
-        if (::favoritesButton.isInitialized) favoritesButton.text = "★ ОБРАНЕ (" + favorites.size + ")"
+        refreshFavoritesCount()
         refreshFavoriteStar(animate = true)
         if (showingFavorites) renderFavorites()
     }
