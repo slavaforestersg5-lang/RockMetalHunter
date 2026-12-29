@@ -924,85 +924,104 @@ class MainActivity : AppCompatActivity() {
             }
         }
         progressTask?.let { progressHandler.post(it) }
-        val token = SessionToken(this, android.content.ComponentName(this, MusicService::class.java))
-        controllerFuture = MediaController.Builder(this, token).buildAsync()
-        controllerFuture?.addListener({
-            try {
-                controller = controllerFuture?.get()
-                if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                    auroraVisualizer.attachToAudioSession(MusicService.currentAudioSessionId)
-                } else {
-                    requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 731)
-                }
-                updateShuffleButton(controller?.shuffleModeEnabled == true)
-                updateRepeatButton(controller?.repeatMode ?: Player.REPEAT_MODE_OFF)
-                restoreLastPlayback(controller)
-                controller?.addListener(object : Player.Listener {
-                    override fun onPlayerError(error: PlaybackException) {
-                        status.text = "Помилка відтворення: " + (error.localizedMessage ?: "не вдалося відтворити трек")
-                        Toast.makeText(this@MainActivity, "Не вдалося запустити відтворення", Toast.LENGTH_LONG).show()
-                    }
-                    override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                        mediaItem?.mediaId?.let { playedId -> pendingQueueIds.remove(playedId) }
-                        updatePlaybackTimeVisibility(controller)
-                        val title = mediaItem?.mediaMetadata?.title?.toString() ?: "невідомий трек"
-                        val artist = mediaItem?.mediaMetadata?.artist?.toString() ?: ""
-                        nowPlaying.text = "ЗАРАЗ ГРАЄ"
-                        playerTrackTitle.text = title
-                        playerArtist.text = artist
-                        val currentTrack = mediaItem?.let { item ->
-                            val id = item.mediaId
-                            playbackQueue.firstOrNull { it.id == id }
-                                ?: currentTracks.firstOrNull { it.id == id }
-                                ?: localLibrary[id]
-                                ?: favorites[id]
-                                ?: history[id]
-                                ?: Track(id, title, artist, item.localConfiguration?.uri?.toString().orEmpty(),
-                                    item.mediaMetadata.artworkUri?.toString().orEmpty(), item.mediaMetadata.albumTitle?.toString().orEmpty())
-                        }
-                        if (currentTrack != null) {
-                            activeTrack = currentTrack
-                            refreshFavoriteStar(animate = true)
-                            infoLyricsRow.visibility = View.VISIBLE
-                            updateAudioInfo(currentTrack)
-                            saveLastPlayback(p = controller, trackOverride = currentTrack)
-                            if (extraInfoPanel.visibility == View.VISIBLE) {
-                                when (extraInfoMode) {
-                                    "artist" -> showArtistInfoPanel()
-                                    "lyrics" -> showLyricsPanel()
-                                }
-                            }
-                        }
-                        val metadataArtwork = mediaItem?.mediaMetadata?.artworkUri?.toString().orEmpty()
-                        val artwork = metadataArtwork.ifBlank { currentTrack?.artwork.orEmpty() }
-                        when {
-                            artwork.isNotBlank() -> loadCover(artwork)
-                            currentTrack != null -> findLocalAlbumArtwork(currentTrack)
-                            else -> loadCover("")
-                        }
-                    }
-                    override fun onIsPlayingChanged(isPlaying: Boolean) {
-                        playPauseButton.text = if (isPlaying) "⏸" else "▶"
-                        if (::auroraVisualizer.isInitialized) auroraVisualizer.setPlaying(isPlaying)
-                    }
-                    override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
-                        updateShuffleButton(shuffleModeEnabled)
-                    }
-                    override fun onRepeatModeChanged(repeatMode: Int) {
-                        updateRepeatButton(repeatMode)
-                    }
-                    override fun onPlaybackStateChanged(playbackState: Int) {
-                        if (playbackState == Player.STATE_ENDED) playPauseButton.text = "▶"
-                    }
-                })
-            } catch (e: Exception) {
-                status.text = "Не вдалося підключити програвач: " + (e.localizedMessage ?: "помилка")
-            }
-        }, ContextCompat.getMainExecutor(this))
+        connectMediaController()
         mainPage.post {
             val hasSavedPlayback = !getSharedPreferences("rockmetal", MODE_PRIVATE)
                 .getString("last_playback", null).isNullOrBlank()
             if (!hasSavedPlayback) search(selectedGenre, autoNavigate = false)
+        }
+    }
+
+    private fun connectMediaController() {
+            val token = SessionToken(this, android.content.ComponentName(this, MusicService::class.java))
+            val future = MediaController.Builder(this, token).buildAsync()
+            controllerFuture = future
+            future.addListener({
+                if (isDestroyed || controllerFuture !== future) {
+                    try { MediaController.releaseFuture(future) } catch (_: Exception) { }
+                    return@addListener
+                }
+                try {
+                    controller = future.get()
+                    if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        auroraVisualizer.attachToAudioSession(MusicService.currentAudioSessionId)
+                    } else {
+                        requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 731)
+                    }
+                    updateShuffleButton(controller?.shuffleModeEnabled == true)
+                    updateRepeatButton(controller?.repeatMode ?: Player.REPEAT_MODE_OFF)
+                    restoreLastPlayback(controller)
+                    controller?.addListener(object : Player.Listener {
+                        override fun onPlayerError(error: PlaybackException) {
+                            status.text = "Помилка відтворення: " + (error.localizedMessage ?: "не вдалося відтворити трек")
+                            Toast.makeText(this@MainActivity, "Не вдалося запустити відтворення", Toast.LENGTH_LONG).show()
+                        }
+                        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                            mediaItem?.mediaId?.let { playedId -> pendingQueueIds.remove(playedId) }
+                            updatePlaybackTimeVisibility(controller)
+                            val title = mediaItem?.mediaMetadata?.title?.toString() ?: "невідомий трек"
+                            val artist = mediaItem?.mediaMetadata?.artist?.toString() ?: ""
+                            nowPlaying.text = "ЗАРАЗ ГРАЄ"
+                            playerTrackTitle.text = title
+                            playerArtist.text = artist
+                            val currentTrack = mediaItem?.let { item ->
+                                val id = item.mediaId
+                                playbackQueue.firstOrNull { it.id == id }
+                                    ?: currentTracks.firstOrNull { it.id == id }
+                                    ?: localLibrary[id]
+                                    ?: favorites[id]
+                                    ?: history[id]
+                                    ?: Track(id, title, artist, item.localConfiguration?.uri?.toString().orEmpty(),
+                                        item.mediaMetadata.artworkUri?.toString().orEmpty(), item.mediaMetadata.albumTitle?.toString().orEmpty())
+                            }
+                            if (currentTrack != null) {
+                                activeTrack = currentTrack
+                                refreshFavoriteStar(animate = true)
+                                infoLyricsRow.visibility = View.VISIBLE
+                                updateAudioInfo(currentTrack)
+                                saveLastPlayback(p = controller, trackOverride = currentTrack)
+                                if (extraInfoPanel.visibility == View.VISIBLE) {
+                                    when (extraInfoMode) {
+                                        "artist" -> showArtistInfoPanel()
+                                        "lyrics" -> showLyricsPanel()
+                                    }
+                                }
+                            }
+                            val metadataArtwork = mediaItem?.mediaMetadata?.artworkUri?.toString().orEmpty()
+                            val artwork = metadataArtwork.ifBlank { currentTrack?.artwork.orEmpty() }
+                            when {
+                                artwork.isNotBlank() -> loadCover(artwork)
+                                currentTrack != null -> findLocalAlbumArtwork(currentTrack)
+                                else -> loadCover("")
+                            }
+                        }
+                        override fun onIsPlayingChanged(isPlaying: Boolean) {
+                            playPauseButton.text = if (isPlaying) "⏸" else "▶"
+                            if (::auroraVisualizer.isInitialized) auroraVisualizer.setPlaying(isPlaying)
+                        }
+                        override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
+                            updateShuffleButton(shuffleModeEnabled)
+                        }
+                        override fun onRepeatModeChanged(repeatMode: Int) {
+                            updateRepeatButton(repeatMode)
+                        }
+                        override fun onPlaybackStateChanged(playbackState: Int) {
+                            if (playbackState == Player.STATE_ENDED) playPauseButton.text = "▶"
+                        }
+                    })
+                } catch (e: Exception) {
+                    status.text = "Не вдалося підключити програвач: " + (e.localizedMessage ?: "помилка")
+                }
+            }, ContextCompat.getMainExecutor(this))
+    
+    }
+
+    private fun releaseMediaController() {
+        val future = controllerFuture
+        controllerFuture = null
+        controller = null
+        future?.let {
+            try { MediaController.releaseFuture(it) } catch (_: Exception) { }
         }
     }
 
@@ -3615,36 +3634,23 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (controllerFuture == null) connectMediaController()
+    }
+
     override fun onStop() {
-        // Persist the full queue and current position before stopping/releasing the service.
-        if (isFinishing) {
-            saveLastPlayback(controller)
-            try { controller?.stop() } catch (_: Exception) { }
-            // Tell the service the Activity is finishing, not merely minimized.
-            try {
-                startService(android.content.Intent(this, MusicService::class.java).apply {
-                    action = MusicService.ACTION_CLOSE_APP
-                })
-            } catch (_: Exception) { }
-            controllerFuture?.let {
-                try { MediaController.releaseFuture(it) } catch (_: Exception) { }
-            }
-            controllerFuture = null
-            controller = null
-        }
+        // Media3 requires internal MediaControllers to be unbound when the task is
+        // dismissed. Releasing on every stop is safe: the service/session continues
+        // playback while minimized, and onStart reconnects the UI controller.
+        saveLastPlayback(controller)
+        releaseMediaController()
         super.onStop()
     }
 
     override fun onDestroy() {
-        // Save once more while the controller is still available.
         saveLastPlayback(controller)
-        // A task removed from Recents is not guaranteed to have isFinishing=true.
-        // Always release the MediaController so MusicService can fully shut down.
-        controllerFuture?.let {
-            try { MediaController.releaseFuture(it) } catch (_: Exception) { }
-        }
-        controllerFuture = null
-        controller = null
+        releaseMediaController()
         progressTask?.let { progressHandler.removeCallbacks(it) }
         progressHandler.removeCallbacksAndMessages(null)
         if (::auroraVisualizer.isInitialized) auroraVisualizer.stopAnimation()
