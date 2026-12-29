@@ -186,9 +186,12 @@ class MusicService : MediaSessionService() {
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // Removing the app task from Recents is treated as an explicit full close.
-        // Do not keep an active MediaSessionService alive: it would leave the
-        // system media card in the notification shade after the app is closed.
+        // Let Media3 run its task-removal policy while the player and session
+        // are still valid. The app intentionally treats dismissing its task
+        // as a full close, so release playback immediately afterwards.
+        try {
+            super.onTaskRemoved(rootIntent)
+        } catch (_: Exception) { }
         closePlaybackAndService()
     }
 
@@ -210,8 +213,11 @@ class MusicService : MediaSessionService() {
             playerReleased = true
         }
         currentAudioSessionId = 0
-        // MediaSessionService owns its playback notification lifecycle.
-        // Do not cancel app notifications globally or remove the media card here.
+        // Remove only this service's foreground media notification as a final
+        // cleanup fallback. Do not cancel unrelated app notifications.
+        try {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } catch (_: Exception) { }
         super.onDestroy()
     }
 }
