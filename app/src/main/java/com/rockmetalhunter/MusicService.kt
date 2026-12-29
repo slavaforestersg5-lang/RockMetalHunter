@@ -8,6 +8,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import kotlin.math.roundToInt
@@ -144,6 +145,19 @@ class MusicService : MediaSessionService() {
     }
 
 
+    private fun removeMediaNotification() {
+        // Media3 can post the paused-session card with NotificationManager.notify()
+        // after moving the service out of the foreground. stopForeground() alone
+        // does not cancel that notification, so explicitly cancel Media3's default ID.
+        try {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } catch (_: Exception) { }
+        try {
+            getSystemService(android.app.NotificationManager::class.java)
+                ?.cancel(DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID)
+        } catch (_: Exception) { }
+    }
+
     private fun closePlaybackAndService() {
         if (isClosing) return
         isClosing = true
@@ -178,9 +192,7 @@ class MusicService : MediaSessionService() {
         } catch (_: Exception) { }
 
         currentAudioSessionId = 0
-        try {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-        } catch (_: Exception) { }
+        removeMediaNotification()
         stopSelf()
     }
 
@@ -210,10 +222,8 @@ class MusicService : MediaSessionService() {
             playerReleased = true
         }
         currentAudioSessionId = 0
-        // Remove this service's foreground media notification during final cleanup.
-        try {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-        } catch (_: Exception) { }
+        // Also cancel the non-foreground notification used for paused playback.
+        removeMediaNotification()
         super.onDestroy()
     }
 }
