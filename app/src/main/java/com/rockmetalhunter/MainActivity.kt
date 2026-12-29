@@ -1523,7 +1523,13 @@ class MainActivity : AppCompatActivity() {
         } finally { connection.disconnect() }
     }
 
-    private fun search(genre: String, autoNavigate: Boolean = true) {
+    private fun search(
+        genre: String,
+        autoNavigate: Boolean = true,
+        spotifyTitle: String? = null,
+        spotifyArtist: String? = null,
+        spotifyArtwork: String? = null
+    ) {
         val requestId = ++contentRequestId
         showingFavorites = false
         showingHistory = false
@@ -1535,7 +1541,13 @@ class MainActivity : AppCompatActivity() {
             try { searchAudius(genre).forEach { tracks[it.id] = it } } catch (_: Exception) { errors.add("Audius") }
             try { searchJamendo(genre).forEach { tracks[it.id] = it } } catch (_: Exception) { errors.add("Jamendo") }
             try { searchInternetArchive(genre).forEach { tracks[it.id] = it } } catch (_: Exception) { errors.add("Archive") }
-            val found = tracks.values.toList()
+            val found = tracks.values.map { track ->
+                val exactSpotifyMatch = !spotifyTitle.isNullOrBlank() &&
+                    !spotifyArtist.isNullOrBlank() &&
+                    track.name.trim().equals(spotifyTitle.trim(), ignoreCase = true) &&
+                    track.artist.trim().equals(spotifyArtist.trim(), ignoreCase = true)
+                if (exactSpotifyMatch && !spotifyArtwork.isNullOrBlank()) track.copy(artwork = spotifyArtwork) else track
+            }
             runOnUiThread {
                 if (requestId != contentRequestId) return@runOnUiThread
                 currentTracks = found
@@ -2954,6 +2966,18 @@ class MainActivity : AppCompatActivity() {
         }
         if (requestCode == MUSIC_LINK_DOWNLOAD_REQUEST) {
             if (resultCode == RESULT_OK) {
+                val spotifyTitle = data?.getStringExtra("spotify_title").orEmpty()
+                val spotifyArtist = data?.getStringExtra("spotify_artist").orEmpty()
+                if (spotifyTitle.isNotBlank() && spotifyArtist.isNotBlank()) {
+                    val spotifyArtwork = data?.getStringExtra("spotify_artwork").orEmpty()
+                    search(
+                        "$spotifyArtist $spotifyTitle",
+                        spotifyTitle = spotifyTitle,
+                        spotifyArtist = spotifyArtist,
+                        spotifyArtwork = spotifyArtwork
+                    )
+                    return
+                }
                 val uri = data?.data
                 if (uri != null) {
                     val displayName = try {
