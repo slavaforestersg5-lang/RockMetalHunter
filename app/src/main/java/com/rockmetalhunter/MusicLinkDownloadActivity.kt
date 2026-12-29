@@ -59,7 +59,7 @@ class MusicLinkDownloadActivity : AppCompatActivity() {
         }
         root.addView(downloadButton, LinearLayout.LayoutParams(-1, -2).apply { topMargin = 14 })
         status = TextView(this).apply {
-            text = "Файл буде збережено в папку Music/RockMetal Hunter та додано до «Моя музика»."
+            text = "Файл буде збережено в папку Music/Download mp3 та додано до «Моя музика»."
             textSize = 13f
             setTextColor(0xFFB8C8D8.toInt())
             setPadding(0, 18, 0, 0)
@@ -117,7 +117,7 @@ class MusicLinkDownloadActivity : AppCompatActivity() {
                 val values = ContentValues().apply {
                     put(MediaStore.Audio.Media.DISPLAY_NAME, safeName)
                     put(MediaStore.Audio.Media.MIME_TYPE, actualMime)
-                    put(MediaStore.Audio.Media.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/RockMetal Hunter")
+                    put(MediaStore.Audio.Media.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/Download mp3")
                     put(MediaStore.Audio.Media.IS_PENDING, 1)
                 }
                 val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
