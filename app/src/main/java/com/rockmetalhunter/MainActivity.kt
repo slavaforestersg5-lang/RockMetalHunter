@@ -3651,6 +3651,16 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         saveLastPlayback(controller)
         releaseMediaController()
+        // A task dismissed from Recents can destroy the Activity without setting
+        // isFinishing. Explicitly ask the already-running playback service to close
+        // so a paused MediaSession cannot remain registered in SystemUI.
+        if (!isChangingConfigurations) {
+            try {
+                startService(android.content.Intent(this, MusicService::class.java).apply {
+                    action = MusicService.ACTION_CLOSE_APP
+                })
+            } catch (_: Exception) { }
+        }
         progressTask?.let { progressHandler.removeCallbacks(it) }
         progressHandler.removeCallbacksAndMessages(null)
         if (::auroraVisualizer.isInitialized) auroraVisualizer.stopAnimation()
