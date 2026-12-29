@@ -144,7 +144,6 @@ class MusicService : MediaSessionService() {
     }
 
 
-    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     private fun closePlaybackAndService() {
         if (isClosing) return
         isClosing = true
@@ -163,19 +162,10 @@ class MusicService : MediaSessionService() {
             player.stop()
         } catch (_: Exception) { }
 
-        try {
-            triggerNotificationUpdate()
-        } catch (_: Exception) { }
-
-        // The notification controller is a separate MediaController and receives
-        // player changes asynchronously. Re-trigger after it has observed the
-        // cleared timeline; releasing the session immediately can bypass the
-        // notification manager's normal cancellation path.
+        // Media3 observes player state changes through its normal listener callbacks.
+        // Keep the session alive briefly so the notification manager can process
+        // the empty timeline before the session is released.
         sleepHandler.postDelayed({
-            try {
-                triggerNotificationUpdate()
-            } catch (_: Exception) { }
-
             try {
                 mediaSession?.release()
             } catch (_: Exception) { }
@@ -198,7 +188,6 @@ class MusicService : MediaSessionService() {
         }, 500L)
     }
 
-    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     override fun onTaskRemoved(rootIntent: Intent?) {
         // Do not call MediaSessionService's default implementation here: it keeps
         // an actively-playing service in the foreground after task dismissal.
