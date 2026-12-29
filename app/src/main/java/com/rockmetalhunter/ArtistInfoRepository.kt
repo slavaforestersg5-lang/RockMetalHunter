@@ -52,7 +52,7 @@ internal class ArtistInfoRepository(context: Context) {
                 val normalizedName = normalize(item.optString("name"))
                 // Do not identify an artist from one shared word (e.g. "Silent"
                 // must not make "Silent Disco" a match for "Silent Season").
-                val score = when {
+                var score = when {
                     normalizedName == normalizedRequest -> 100
                     normalizedName.startsWith("$normalizedRequest ") -> 88
                     normalizedName.contains(" $normalizedRequest ") -> 82
