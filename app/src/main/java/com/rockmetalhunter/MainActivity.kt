@@ -3657,4 +3657,5 @@ class MainActivity : AppCompatActivity() {
         executor.shutdownNow()
         thumbnailExecutor.shutdownNow()
         super.onDestroy()
-    }}
+    }
+}
