@@ -80,6 +80,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var horizontalPages: HorizontalScrollView
     private lateinit var status: TextView
     private lateinit var favoritesButton: Button
+    private lateinit var favoriteStarButton: View
+    private var favoriteStarProgress = 0f
     private lateinit var searchInput: EditText
     private lateinit var nowPlaying: TextView
     private lateinit var playPauseButton: Button
@@ -210,7 +212,6 @@ class MainActivity : AppCompatActivity() {
                 } else false
             }
         }
-        searchRow.addView(searchInput, LinearLayout.LayoutParams(0, dp(42), 1f))
         val searchButton = object : View(this) {
             private val iconPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
                 color = 0xFFEAF7FF.toInt()
@@ -246,7 +247,49 @@ class MainActivity : AppCompatActivity() {
                 search(query)
             }
         }
-        searchRow.addView(searchButton, LinearLayout.LayoutParams(dp(42), dp(42)).apply { leftMargin = dp(5) })
+        searchRow.addView(searchButton, LinearLayout.LayoutParams(dp(42), dp(42)).apply { leftMargin = dp(5); rightMargin = dp(5) })
+        searchRow.addView(searchInput, LinearLayout.LayoutParams(0, dp(42), 1f))
+        favoriteStarButton = object : View(this) {
+            private val outline = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0xFFEAF7FF.toInt()
+                style = android.graphics.Paint.Style.STROKE
+                strokeWidth = dp(2).toFloat()
+                strokeJoin = android.graphics.Paint.Join.ROUND
+                strokeCap = android.graphics.Paint.Cap.ROUND
+            }
+            private val fill = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = 0xFFFFD54A.toInt()
+                style = android.graphics.Paint.Style.FILL
+            }
+            override fun onDraw(canvas: android.graphics.Canvas) {
+                super.onDraw(canvas)
+                val cx = width / 2f
+                val cy = height / 2f
+                val outer = dp(13).toFloat()
+                val inner = outer * 0.46f
+                val path = android.graphics.Path()
+                for (i in 0 until 10) {
+                    val radius = if (i % 2 == 0) outer else inner
+                    val angle = Math.PI * i / 5.0 - Math.PI / 2.0
+                    val x = cx + (kotlin.math.cos(angle) * radius).toFloat()
+                    val y = cy + (kotlin.math.sin(angle) * radius).toFloat()
+                    if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                }
+                path.close()
+                if (favoriteStarProgress > 0f) {
+                    fill.alpha = (favoriteStarProgress * 255f).toInt().coerceIn(0, 255)
+                    canvas.drawPath(path, fill)
+                }
+                canvas.drawPath(path, outline)
+            }
+        }.apply {
+            contentDescription = "Додати поточний трек до обраного"
+            background = roundedBackground(0xFF142638.toInt(), 0xFF4A91A5.toInt())
+            isClickable = true
+            isFocusable = true
+            setOnClickListener { toggleActiveFavorite() }
+        }
+        searchRow.addView(favoriteStarButton, LinearLayout.LayoutParams(dp(42), dp(42)).apply { leftMargin = dp(5); rightMargin = dp(5) })
         val shazamButton = Button(this).apply {
             text = "S"
             textSize = 23f
@@ -266,6 +309,7 @@ class MainActivity : AppCompatActivity() {
         }
         searchRow.addView(shazamButton, LinearLayout.LayoutParams(dp(42), dp(42)).apply { leftMargin = dp(5) })
         mainPage.addView(searchRow)
+        refreshFavoriteStar(animate = false)
         favoritesButton = Button(this).apply {
             text = "★ ОБРАНЕ (" + favorites.size + ")"
             textSize = 14f
@@ -918,6 +962,7 @@ class MainActivity : AppCompatActivity() {
                         }
                         if (currentTrack != null) {
                             activeTrack = currentTrack
+                            refreshFavoriteStar(animate = true)
                             infoLyricsRow.visibility = View.VISIBLE
                             updateAudioInfo(currentTrack)
                             saveLastPlayback(p = controller, trackOverride = currentTrack)
@@ -2191,6 +2236,7 @@ class MainActivity : AppCompatActivity() {
                     if (favorites.containsKey(track.id)) favorites.remove(track.id) else favorites[track.id] = track
                     saveFavorites()
                     favoritesButton.text = "★ ОБРАНЕ (" + favorites.size + ")"
+                    if (activeTrack?.id == track.id) refreshFavoriteStar(animate = true)
                     refreshLabel()
                     if (showingFavorites) renderFavorites()
                 }
@@ -3161,6 +3207,7 @@ class MainActivity : AppCompatActivity() {
             status.text = "Відновлено список: ${restoredQueue.size} треків"
             val restoredTrack = restoredQueue[restoredIndex]
             activeTrack = restoredTrack
+            refreshFavoriteStar(animate = false)
             infoLyricsRow.visibility = View.VISIBLE
             val restoredArtwork = restoredTrack.artwork.ifBlank {
                 p.currentMediaItem?.mediaMetadata?.artworkUri?.toString().orEmpty()
@@ -3213,6 +3260,41 @@ class MainActivity : AppCompatActivity() {
                 favorites[track.id] = track
             }
         } catch (_: Exception) { favorites.clear() }
+    }
+
+    private fun refreshFavoriteStar(animate: Boolean) {
+        if (!::favoriteStarButton.isInitialized) return
+        val selected = activeTrack?.let { favorites.containsKey(it.id) } == true
+        val target = if (selected) 1f else 0f
+        favoriteStarButton.contentDescription = if (selected) "Видалити поточний трек з обраного" else "Додати поточний трек до обраного"
+        favoriteStarButton.animate().cancel()
+        if (animate && favoriteStarProgress != target) {
+            android.animation.ValueAnimator.ofFloat(favoriteStarProgress, target).apply {
+                duration = 260L
+                interpolator = android.view.animation.AccelerateDecelerateInterpolator()
+                addUpdateListener {
+                    favoriteStarProgress = it.animatedValue as Float
+                    favoriteStarButton.invalidate()
+                }
+                start()
+            }
+        } else {
+            favoriteStarProgress = target
+            favoriteStarButton.invalidate()
+        }
+    }
+
+    private fun toggleActiveFavorite() {
+        val track = activeTrack
+        if (track == null) {
+            Toast.makeText(this, "Спочатку увімкни будь-який трек", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (favorites.containsKey(track.id)) favorites.remove(track.id) else favorites[track.id] = track
+        saveFavorites()
+        refreshFavoritesCount()
+        refreshFavoriteStar(animate = true)
+        if (showingFavorites) renderFavorites()
     }
 
     private fun saveFavorites() {
@@ -3309,6 +3391,7 @@ class MainActivity : AppCompatActivity() {
                 .build()
             playbackQueue = emptyList()
             activeTrack = null
+            refreshFavoriteStar(animate = true)
             infoLyricsRow.visibility = View.GONE
             hideExtraInfoPanel()
             player.setMediaItem(item)
