@@ -170,6 +170,7 @@ class MusicLinkDownloadActivity : AppCompatActivity() {
         return value == "spotify.com" || value.endsWith(".spotify.com")
     }
 
+    // Uses public embed metadata and a strict iTunes title match; never fetches Spotify audio.
     private fun resolveSpotifyMetadata() {
         val raw = linkInput.text.toString().trim()
         val uri = try { Uri.parse(raw) } catch (_: Exception) { null }
