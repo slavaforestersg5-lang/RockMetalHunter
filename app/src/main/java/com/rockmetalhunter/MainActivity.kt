@@ -827,7 +827,7 @@ class MainActivity : AppCompatActivity() {
         addDrawerItem("♫  Еквалайзер") { showEqualizerDialog() }
         addDrawerItem("🎚  Розділення треків") { openStemSeparation() }
         addDrawerItem("◷  Таймер сну") { showSleepTimerDialog() }
-        addDrawerItem("⬇  Завантажити за посиланням") {
+        addDrawerItem("⬇  Download mp3") {
             startActivityForResult(android.content.Intent(this, MusicLinkDownloadActivity::class.java), MUSIC_LINK_DOWNLOAD_REQUEST)
         }
         addDrawerItem("♫  Моя музика") { showLocalLibrary() }
