@@ -1,7 +1,7 @@
 name: Android APK
 on:
   push:
-    branches: [ "main", "feature/artist-info-and-lyrics" ]
+    branches: [ "main", "feature/artist-info-and-lyrics", "fix/equalizer-preset-persistence-bass-treble" ]
   workflow_dispatch:
 jobs:
   build:
