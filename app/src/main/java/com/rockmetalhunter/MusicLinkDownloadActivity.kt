@@ -161,7 +161,7 @@ class MusicLinkDownloadActivity : AppCompatActivity() {
     }
 
     private fun fileNameFrom(disposition: String?, path: String): String {
-        val encoded = Regex("filename\*=UTF-8''([^;]+)", RegexOption.IGNORE_CASE).find(disposition.orEmpty())?.groupValues?.get(1)
+        val encoded = Regex("filename\\*=UTF-8''([^;]+)", RegexOption.IGNORE_CASE).find(disposition.orEmpty())?.groupValues?.get(1)
         val plain = Regex("filename=\"?([^\";]+)", RegexOption.IGNORE_CASE).find(disposition.orEmpty())?.groupValues?.get(1)
         val name = try { URLDecoder.decode(encoded ?: plain ?: path.substringAfterLast('/').ifBlank { "audio.mp3" }, "UTF-8") } catch (_: Exception) { "audio.mp3" }
         return name.substringAfterLast('/').substringAfterLast('\\')
