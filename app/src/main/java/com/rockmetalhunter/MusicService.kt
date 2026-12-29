@@ -194,13 +194,17 @@ class MusicService : MediaSessionService() {
         currentAudioSessionId = 0
         removeMediaNotification()
         stopSelf()
+        // Media3/SystemUI can repost a paused-session notification while the
+        // controller disconnects. Repeat cancellation after service teardown starts.
+        sleepHandler.postDelayed({ removeMediaNotification() }, 300)
+        sleepHandler.postDelayed({ removeMediaNotification() }, 1200)
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        // This callback is delivered only when the task is dismissed from Recents.
-        // Do not wait for onDestroy(): MediaSessionService may remain bound briefly
-        // while the Activity's MediaController is being released. Release the session,
-        // player, playlist and foreground notification synchronously here.
+        // Let MediaSessionService run its own task-removal handling first. In the
+        // paused state it performs the framework's standard player/session shutdown.
+        // Then force the app's full cleanup so active playback is also terminated.
+        try { super.onTaskRemoved(rootIntent) } catch (_: Exception) { }
         closePlaybackAndService()
     }
 
