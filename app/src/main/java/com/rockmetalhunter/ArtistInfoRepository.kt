@@ -36,7 +36,8 @@ internal class ArtistInfoRepository(context: Context) {
     fun load(artistName: String): ArtistInfo {
         val requested = artistName.trim()
         require(requested.isNotBlank()) { "Не вказано назву виконавця" }
-        val cacheKey = "artist_v2_" + requested.lowercase(Locale.ROOT).hashCode()
+        // v3 invalidates cached biographies that may have been matched by loose word overlap.
+        val cacheKey = "artist_v4_" + requested.lowercase(Locale.ROOT).hashCode()
         prefs.getString(cacheKey, null)?.let {
             try { return fromJson(JSONObject(it)) } catch (_: Exception) { }
         }
@@ -49,10 +50,13 @@ internal class ArtistInfoRepository(context: Context) {
             for (i in 0 until candidates.length()) {
                 val item = candidates.optJSONObject(i) ?: continue
                 val normalizedName = normalize(item.optString("name"))
+                // Do not identify an artist from one shared word (e.g. "Silent"
+                // must not make "Silent Disco" a match for "Silent Season").
                 var score = when {
                     normalizedName == normalizedRequest -> 100
-                    normalizedName.contains(normalizedRequest) || normalizedRequest.contains(normalizedName) -> 76
-                    else -> tokenScore(normalizedRequest, normalizedName)
+                    normalizedName.startsWith("$normalizedRequest ") -> 88
+                    normalizedName.contains(" $normalizedRequest ") -> 82
+                    else -> 0
                 }
                 // When names are close, prefer a band/group over an unrelated solo artist.
                 if (item.optString("type").equals("Group", true)) score += 5
@@ -238,11 +242,16 @@ internal class ArtistInfoRepository(context: Context) {
                 val snippet = android.text.Html.fromHtml(
                     hit.optString("snippet"), android.text.Html.FROM_HTML_MODE_LEGACY
                 ).toString().lowercase(Locale.ROOT)
+                // Wikipedia search is fuzzy. Accept only a title that contains
+                // the complete artist name, never a partial token overlap.
+                val titleMatchesArtist = normalizedTitle == normalizedArtist ||
+                    normalizedTitle.startsWith("$normalizedArtist ") ||
+                    normalizedTitle.contains(" $normalizedArtist ")
+                if (!titleMatchesArtist) continue
+
                 var score = when {
                     normalizedTitle == normalizedArtist -> 120
-                    normalizedTitle.startsWith(normalizedArtist) -> 95
-                    normalizedTitle.contains(normalizedArtist) -> 80
-                    else -> tokenScore(normalizedArtist, normalizedTitle)
+                    else -> 90
                 }
                 if (snippet.contains("музичн") || snippet.contains("рок-гурт") || snippet.contains("band")) score += 12
                 if (snippet.contains("альбом") || snippet.contains("дискограф")) score += 4
@@ -250,7 +259,7 @@ internal class ArtistInfoRepository(context: Context) {
             }
             if (bestScore >= 120) break
         }
-        if (bestTitle.isBlank() || bestScore < 45) return ""
+        if (bestTitle.isBlank() || bestScore < 90) return ""
         val page = URLEncoder.encode(bestTitle, "UTF-8")
         val response = getJson(
             "https://$language.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&exsectionformat=plain&redirects=1&format=json&titles=$page"
