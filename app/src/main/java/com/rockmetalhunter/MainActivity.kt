@@ -96,6 +96,8 @@ class MainActivity : AppCompatActivity() {
     private lateinit var extraInfoText: TextView
     private lateinit var translateLyricsButton: Button
     private var activeTrack: Track? = null
+    // Last Media3 item reflected in the UI; the ticker also checks this to recover missed transitions.
+    private var displayedMediaId: String = ""
     private var extraInfoMode: String = ""
     private var lyricsOriginal: String = ""
     private var artistInfoOriginal: String = ""
@@ -906,6 +908,7 @@ class MainActivity : AppCompatActivity() {
         progressTask = object : Runnable {
             override fun run() {
                 val p = controller
+                if (p != null) syncCurrentTrackUi(p)
                 updatePlaybackTimeVisibility(p)
                 if (p != null && p.duration > 0 && !isRadioItem(p.currentMediaItem)) {
                     val duration = p.duration
@@ -958,43 +961,7 @@ class MainActivity : AppCompatActivity() {
                             Toast.makeText(this@MainActivity, "Не вдалося запустити відтворення", Toast.LENGTH_LONG).show()
                         }
                         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                            mediaItem?.mediaId?.let { playedId -> pendingQueueIds.remove(playedId) }
-                            updatePlaybackTimeVisibility(controller)
-                            val title = mediaItem?.mediaMetadata?.title?.toString() ?: "невідомий трек"
-                            val artist = mediaItem?.mediaMetadata?.artist?.toString() ?: ""
-                            nowPlaying.text = "ЗАРАЗ ГРАЄ"
-                            playerTrackTitle.text = title
-                            playerArtist.text = artist
-                            val currentTrack = mediaItem?.let { item ->
-                                val id = item.mediaId
-                                playbackQueue.firstOrNull { it.id == id }
-                                    ?: currentTracks.firstOrNull { it.id == id }
-                                    ?: localLibrary[id]
-                                    ?: favorites[id]
-                                    ?: history[id]
-                                    ?: Track(id, title, artist, item.localConfiguration?.uri?.toString().orEmpty(),
-                                        item.mediaMetadata.artworkUri?.toString().orEmpty(), item.mediaMetadata.albumTitle?.toString().orEmpty())
-                            }
-                            if (currentTrack != null) {
-                                activeTrack = currentTrack
-                                refreshFavoriteStar(animate = true)
-                                infoLyricsRow.visibility = View.VISIBLE
-                                updateAudioInfo(currentTrack)
-                                saveLastPlayback(p = controller, trackOverride = currentTrack)
-                                if (extraInfoPanel.visibility == View.VISIBLE) {
-                                    when (extraInfoMode) {
-                                        "artist" -> showArtistInfoPanel()
-                                        "lyrics" -> showLyricsPanel()
-                                    }
-                                }
-                            }
-                            val metadataArtwork = mediaItem?.mediaMetadata?.artworkUri?.toString().orEmpty()
-                            val artwork = metadataArtwork.ifBlank { currentTrack?.artwork.orEmpty() }
-                            when {
-                                artwork.isNotBlank() -> loadCover(artwork)
-                                currentTrack != null -> findLocalAlbumArtwork(currentTrack)
-                                else -> loadCover("")
-                            }
+                            controller?.let { syncCurrentTrackUi(it) }
                         }
                         override fun onIsPlayingChanged(isPlaying: Boolean) {
                             playPauseButton.text = if (isPlaying) "⏸" else "▶"
@@ -1015,6 +982,62 @@ class MainActivity : AppCompatActivity() {
                 }
             }, ContextCompat.getMainExecutor(this))
     
+    }
+
+    // Keep the player UI tied to Media3's actual current item. The 500 ms ticker
+    // calls this as a safety net in case a transition callback is missed while the
+    // controller reconnects or the timeline is changed rapidly.
+    private fun syncCurrentTrackUi(player: Player) {
+        val item = player.currentMediaItem ?: return
+        val mediaId = item.mediaId
+        if (mediaId.isBlank() || mediaId == displayedMediaId) return
+        displayedMediaId = mediaId
+        pendingQueueIds.remove(mediaId)
+        updatePlaybackTimeVisibility(player)
+
+        val title = item.mediaMetadata.title?.toString().orEmpty().ifBlank { "невідомий трек" }
+        val artist = item.mediaMetadata.artist?.toString().orEmpty()
+        if (isRadioItem(item)) {
+            activeTrack = null
+            nowPlaying.text = "РАДІО • $title"
+            playerTrackTitle.text = title
+            playerArtist.text = artist
+            refreshFavoriteStar(animate = true)
+            infoLyricsRow.visibility = View.GONE
+            hideExtraInfoPanel()
+            loadCover("")
+            return
+        }
+
+        nowPlaying.text = "ЗАРАЗ ГРАЄ"
+        playerTrackTitle.text = title
+        playerArtist.text = artist
+        val track = playbackQueue.firstOrNull { it.id == mediaId }
+            ?: currentTracks.firstOrNull { it.id == mediaId }
+            ?: localLibrary[mediaId]
+            ?: favorites[mediaId]
+            ?: history[mediaId]
+            ?: Track(mediaId, title, artist,
+                item.localConfiguration?.uri?.toString().orEmpty(),
+                item.mediaMetadata.artworkUri?.toString().orEmpty(),
+                item.mediaMetadata.albumTitle?.toString().orEmpty())
+        activeTrack = track
+        refreshFavoriteStar(animate = true)
+        infoLyricsRow.visibility = View.VISIBLE
+        updateAudioInfo(track)
+        saveLastPlayback(player, trackOverride = track)
+        if (extraInfoPanel.visibility == View.VISIBLE) {
+            when (extraInfoMode) {
+                "artist" -> showArtistInfoPanel()
+                "lyrics" -> showLyricsPanel()
+            }
+        }
+        val artwork = item.mediaMetadata.artworkUri?.toString().orEmpty().ifBlank { track.artwork }
+        when {
+            artwork.isNotBlank() -> loadCover(artwork)
+            track.id.startsWith("local:") -> findLocalAlbumArtwork(track)
+            else -> loadCover("")
+        }
     }
 
     private fun releaseMediaController() {
