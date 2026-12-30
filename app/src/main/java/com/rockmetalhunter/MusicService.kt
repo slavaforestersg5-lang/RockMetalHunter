@@ -22,6 +22,10 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import android.content.Context
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -31,6 +35,7 @@ class MusicService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private lateinit var player: ExoPlayer
     private var equalizer: Equalizer? = null
+    private val monoMixProcessor = MonoMixAudioProcessor()
     @Volatile private var isClosing = false
     private var playerReleased = false
     private val artworkExecutor = Executors.newSingleThreadExecutor()
@@ -42,6 +47,7 @@ class MusicService : MediaSessionService() {
         const val ACTION_EQ_BAND = "com.rockmetalhunter.EQ_BAND"
         const val ACTION_EQ_DISABLE = "com.rockmetalhunter.EQ_DISABLE"
         const val ACTION_EQ_CUSTOM = "com.rockmetalhunter.EQ_CUSTOM"
+        const val ACTION_MONO_OUTPUT = "com.rockmetalhunter.MONO_OUTPUT"
         const val ACTION_SLEEP_TIMER = "com.rockmetalhunter.SLEEP_TIMER"
         const val ACTION_SLEEP_CANCEL = "com.rockmetalhunter.SLEEP_CANCEL"
         const val ACTION_CLOSE_APP = "com.rockmetalhunter.CLOSE_APP"
@@ -53,7 +59,23 @@ class MusicService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        player = ExoPlayer.Builder(this).build().apply {
+        monoMixProcessor.mode = getSharedPreferences("rockmetal", MODE_PRIVATE)
+            .getInt("eq_mono_output_mode", 0).coerceIn(0, 2)
+        val renderersFactory = object : DefaultRenderersFactory(this) {
+            @OptIn(UnstableApi::class)
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioOutputPlaybackParams: Boolean
+            ): AudioSink {
+                return DefaultAudioSink.Builder(context)
+                    .setAudioProcessors(arrayOf(monoMixProcessor))
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                    .build()
+            }
+        }
+        player = ExoPlayer.Builder(this, renderersFactory).build().apply {
             setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             setHandleAudioBecomingNoisy(true)
         }
@@ -203,6 +225,9 @@ class MusicService : MediaSessionService() {
                     }
                 }
                 ACTION_EQ_DISABLE -> equalizer?.enabled = false
+                ACTION_MONO_OUTPUT -> {
+                    monoMixProcessor.mode = intent.getIntExtra("mode", 0).coerceIn(0, 2)
+                }
                 ACTION_UPDATE_ARTWORK -> {
                     // The service owns the ExoPlayer and MediaSession. Update the
                     // actual session player here rather than relying on a remote
