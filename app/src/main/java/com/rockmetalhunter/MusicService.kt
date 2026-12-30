@@ -71,7 +71,7 @@ class MusicService : MediaSessionService() {
                 return DefaultAudioSink.Builder(context)
                     .setAudioProcessors(arrayOf(monoMixProcessor))
                     .setEnableFloatOutput(enableFloatOutput)
-                    .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                    .setEnableAudioTrackPlaybackParams(enableAudioOutputPlaybackParams)
                     .build()
             }
         }
