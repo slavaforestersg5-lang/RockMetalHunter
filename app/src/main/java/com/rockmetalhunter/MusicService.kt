@@ -3,6 +3,7 @@ package com.rockmetalhunter
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import com.google.common.util.concurrent.ListenableFuture
 import androidx.media3.session.CacheBitmapLoader
