@@ -117,6 +117,14 @@ class MainActivity : AppCompatActivity() {
     private lateinit var endTimeLabel: TextView
     private lateinit var auroraVisualizer: AuroraVisualizerView
     private val progressHandler = Handler(Looper.getMainLooper())
+    private fun refreshAuroraVisualizer() {
+        if (!::auroraVisualizer.isInitialized || isDestroyed) return
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            val sessionId = MusicService.currentAudioSessionId
+            if (sessionId > 0) auroraVisualizer.attachToAudioSession(sessionId)
+        }
+        auroraVisualizer.setPlaying(controller?.isPlaying == true)
+    }
     private var progressTask: Runnable? = null
     private var userSeeking = false
     private var coverGestureVolumeRemainder = 0f
@@ -949,7 +957,7 @@ class MainActivity : AppCompatActivity() {
                     restoreSavedEqualizerSettings()
                     restoreMonoOutputMode()
                     if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                        auroraVisualizer.attachToAudioSession(MusicService.currentAudioSessionId)
+                        refreshAuroraVisualizer()
                     } else {
                         requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 731)
                     }
@@ -3743,7 +3751,7 @@ class MainActivity : AppCompatActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (requestCode == 731 && grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
-            if (::auroraVisualizer.isInitialized) auroraVisualizer.attachToAudioSession(MusicService.currentAudioSessionId)
+            if (::auroraVisualizer.isInitialized) refreshAuroraVisualizer()
         }
     }
 
@@ -3763,10 +3771,12 @@ class MainActivity : AppCompatActivity() {
         }
         progressTask?.let { progressHandler.removeCallbacks(it); progressHandler.post(it) }
         if (::auroraVisualizer.isInitialized) {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                auroraVisualizer.attachToAudioSession(MusicService.currentAudioSessionId)
-            }
-            auroraVisualizer.setPlaying(controller?.isPlaying == true)
+            refreshAuroraVisualizer()
+            // The service/session can become ready just after Activity.onResume().
+            // Retry briefly instead of leaving the visualizer detached from audio.
+            progressHandler.postDelayed({ refreshAuroraVisualizer() }, 300L)
+            progressHandler.postDelayed({ refreshAuroraVisualizer() }, 900L)
+            progressHandler.postDelayed({ refreshAuroraVisualizer() }, 1800L)
         }
     }
 

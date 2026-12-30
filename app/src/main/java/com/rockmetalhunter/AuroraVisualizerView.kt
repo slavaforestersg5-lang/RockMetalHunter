@@ -59,9 +59,13 @@ class AuroraVisualizerView(context: Context) : View(context) {
     }
 
     fun attachToAudioSession(sessionId: Int) {
+        // A transient zero during Media3 controller/service reconnection must not
+        // erase the last valid session ID or tear down a working capture.
+        if (sessionId <= 0) return
+        if (sessionId == audioSessionId && visualizer != null) return
         audioSessionId = sessionId
         releaseCapture()
-        if (sessionId <= 0 || ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
         try {
             visualizer = Visualizer(sessionId).apply {
                 captureSize = Visualizer.getCaptureSizeRange()[1]
