@@ -23,7 +23,8 @@ class StereoChannelProcessor : AudioProcessor {
 
     override fun configure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         outputFormat = if (
-            inputAudioFormat.encoding == C.ENCODING_PCM_16BIT &&
+            (inputAudioFormat.encoding == C.ENCODING_PCM_16BIT ||
+                inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT) &&
             inputAudioFormat.channelCount == 2
         ) inputAudioFormat else AudioProcessor.AudioFormat.NOT_SET
         return outputFormat
@@ -37,26 +38,51 @@ class StereoChannelProcessor : AudioProcessor {
         val output = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
         val input = inputBuffer.slice().order(ByteOrder.nativeOrder())
         val amount = balance
-        while (input.remaining() >= 4) {
-            val left = input.short.toInt()
-            val right = input.short.toInt()
-            if (amount == 0f) {
-                output.putShort(left.toShort())
-                output.putShort(right.toShort())
-            } else {
-                val mono = (left + right) / 2f
-                val t = kotlin.math.abs(amount)
-                val outLeft: Float
-                val outRight: Float
-                if (amount < 0f) {
-                    outLeft = left * (1f - t) + mono * t
-                    outRight = right * (1f - t)
+        if (outputFormat.encoding == C.ENCODING_PCM_FLOAT) {
+            while (input.remaining() >= 8) {
+                val left = input.float
+                val right = input.float
+                if (amount == 0f) {
+                    output.putFloat(left)
+                    output.putFloat(right)
                 } else {
-                    outLeft = left * (1f - t)
-                    outRight = right * (1f - t) + mono * t
+                    val mono = (left + right) / 2f
+                    val t = kotlin.math.abs(amount)
+                    val outLeft: Float
+                    val outRight: Float
+                    if (amount < 0f) {
+                        outLeft = left * (1f - t) + mono * t
+                        outRight = right * (1f - t)
+                    } else {
+                        outLeft = left * (1f - t)
+                        outRight = right * (1f - t) + mono * t
+                    }
+                    output.putFloat(outLeft.coerceIn(-1f, 1f))
+                    output.putFloat(outRight.coerceIn(-1f, 1f))
                 }
-                output.putShort(outLeft.roundToInt().coerceIn(-32768, 32767).toShort())
-                output.putShort(outRight.roundToInt().coerceIn(-32768, 32767).toShort())
+            }
+        } else {
+            while (input.remaining() >= 4) {
+                val left = input.short.toInt()
+                val right = input.short.toInt()
+                if (amount == 0f) {
+                    output.putShort(left.toShort())
+                    output.putShort(right.toShort())
+                } else {
+                    val mono = (left + right) / 2f
+                    val t = kotlin.math.abs(amount)
+                    val outLeft: Float
+                    val outRight: Float
+                    if (amount < 0f) {
+                        outLeft = left * (1f - t) + mono * t
+                        outRight = right * (1f - t)
+                    } else {
+                        outLeft = left * (1f - t)
+                        outRight = right * (1f - t) + mono * t
+                    }
+                    output.putShort(outLeft.roundToInt().coerceIn(-32768, 32767).toShort())
+                    output.putShort(outRight.roundToInt().coerceIn(-32768, 32767).toShort())
+                }
             }
         }
         inputBuffer.position(inputBuffer.limit())
