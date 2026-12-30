@@ -48,6 +48,7 @@ private class ChannelMixRenderersFactory(
     }
 }
 
+@OptIn(UnstableApi::class)
 class MusicService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private lateinit var player: ExoPlayer
