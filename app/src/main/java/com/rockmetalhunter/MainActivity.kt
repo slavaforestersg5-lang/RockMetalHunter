@@ -2579,17 +2579,23 @@ class MainActivity : AppCompatActivity() {
             eqPrefs.edit().putBoolean("eq_treble_boost", trebleBoostEnabled).apply()
             refreshBoosts()
         }
-        presetPicker.setSelection(allPresets.indexOfFirst { it.name == selectedPresetName }.takeIf { it >= 0 } ?: 0)
+        // Restore the last manually adjusted levels first. The Spinner may dispatch
+        // its initial selection callback as soon as it is attached; applying the
+        // saved values afterwards would overwrite the selected preset and leave
+        // the visible sliders at stale (often centered) positions.
+        if (savedBandLevels != null) {
+            savedBandLevels.forEachIndexed { index, level -> sliders[index].progress = (level / 100 + 15).coerceIn(0, 30) }
+            sendEqualizerCustomLevels(savedBandLevels)
+        }
         presetPicker.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
                 allPresets.getOrNull(position)?.let { applyPreset(it) }
             }
         }
-        if (savedBandLevels != null) {
-            savedBandLevels.forEachIndexed { index, level -> sliders[index].progress = (level / 100 + 15).coerceIn(0, 30) }
-            sendEqualizerCustomLevels(savedBandLevels)
-        }
+        // Set the selected item only after the listener is installed, so every
+        // selection change is guaranteed to pass through applyPreset().
+        presetPicker.setSelection(allPresets.indexOfFirst { it.name == selectedPresetName }.takeIf { it >= 0 } ?: 0)
         layout.addView(Button(this).apply {
             text = "＋ ЗБЕРЕГТИ СВІЙ ПРЕСЕТ"; isAllCaps = false
             setOnClickListener {
