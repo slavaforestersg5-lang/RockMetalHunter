@@ -26,6 +26,8 @@ class AuroraVisualizerView(context: Context) : View(context) {
     private val paths = Array(3) { Path() }
     private val levels = FloatArray(96) { 0.025f }
     private var visualizer: Visualizer? = null
+    // Keep the Media3 audio session so capture can be recreated if this View is detached and reattached.
+    private var audioSessionId: Int = 0
     private var playing = false
     private var attached = false
     private var phase = 0f
@@ -57,6 +59,7 @@ class AuroraVisualizerView(context: Context) : View(context) {
     }
 
     fun attachToAudioSession(sessionId: Int) {
+        audioSessionId = sessionId
         releaseCapture()
         if (sessionId <= 0 || ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return
         try {
@@ -140,6 +143,11 @@ class AuroraVisualizerView(context: Context) : View(context) {
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         attached = true
+        // The View may be removed/re-added when the player is collapsed or expanded.
+        // onDetachedFromWindow releases Visualizer, so recreate its capture binding here.
+        if (audioSessionId > 0 && ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            attachToAudioSession(audioSessionId)
+        }
         if (playing) post(frame)
     }
 
