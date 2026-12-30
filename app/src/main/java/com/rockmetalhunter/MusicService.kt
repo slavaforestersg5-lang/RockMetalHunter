@@ -102,7 +102,7 @@ class MusicService : MediaSessionService() {
                     val current = player.currentMediaItem
                     if (!isClosing && current != null && index >= 0 &&
                         requestedMediaId.isNotBlank() && current.mediaId == requestedMediaId &&
-                        imageUrl.isNotBlank() && !artworkBytes.isNullOrEmpty()) {
+                        imageUrl.isNotBlank() && artworkBytes != null && artworkBytes.isNotEmpty()) {
                         val metadata = current.mediaMetadata.buildUpon()
                             .setArtworkUri(android.net.Uri.parse(imageUrl))
                             .setArtworkData(artworkBytes, androidx.media3.common.MediaMetadata.PICTURE_TYPE_FRONT_COVER)
