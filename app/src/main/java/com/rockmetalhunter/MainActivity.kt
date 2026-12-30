@@ -2667,15 +2667,14 @@ class MainActivity : AppCompatActivity() {
             refreshBoosts()
         }
 
-        var skipFirstPresetCallback = true
+        var lastSelectedPresetPosition = presetPicker.selectedItemPosition
         presetPicker.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
             override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
             override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
-                if (skipFirstPresetCallback) {
-                    skipFirstPresetCallback = false
-                    return
+                if (position != lastSelectedPresetPosition) {
+                    lastSelectedPresetPosition = position
+                    allPresets.getOrNull(position)?.let { applyPreset(it) }
                 }
-                allPresets.getOrNull(position)?.let { applyPreset(it) }
             }
         }
 
