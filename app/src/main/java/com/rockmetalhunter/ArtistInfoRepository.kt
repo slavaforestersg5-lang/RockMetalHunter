@@ -5,6 +5,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.text.Normalizer
 import java.util.Locale
 
 /**
@@ -68,7 +69,7 @@ internal class ArtistInfoRepository(context: Context) {
                 getJson("https://musicbrainz.org/ws/2/artist/?query=$exactQuery&fmt=json&limit=10")
             )
             if (selectedPair.second < 65) {
-                val broadQuery = URLEncoder.encode(requested, "UTF-8")
+                val broadQuery = URLEncoder.encode(foldDiacritics(requested), "UTF-8")
                 val broadPair = bestCandidate(
                     getJson("https://musicbrainz.org/ws/2/artist/?query=$broadQuery&fmt=json&limit=20")
                 )
