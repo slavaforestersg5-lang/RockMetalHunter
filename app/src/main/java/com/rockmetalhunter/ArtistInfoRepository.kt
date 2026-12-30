@@ -322,7 +322,10 @@ internal class ArtistInfoRepository(context: Context) {
         throw IllegalStateException("Не вдалося отримати відповідь від музичної бази після повторних спроб: ${lastError?.message}", lastError)
     }
 
-    private fun normalize(value: String): String = value.lowercase(Locale.ROOT)
+    private fun foldDiacritics(value: String): String =
+        Normalizer.normalize(value, Normalizer.Form.NFD).replace(Regex("\\p{M}+"), "")
+
+    private fun normalize(value: String): String = foldDiacritics(value.lowercase(Locale.ROOT))
         .replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim().replace(Regex("\\s+"), " ")
 
     private fun tokenScore(a: String, b: String): Int {
