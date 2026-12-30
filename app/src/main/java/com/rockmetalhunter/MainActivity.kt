@@ -3128,6 +3128,54 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
+                // Wider album catalog fallback: search Deezer albums directly when
+                // Apple and MusicBrainz do not return a confident album match.
+                if (artwork.isBlank() && artist.isNotBlank() && album.isNotBlank()) {
+                    val queries = linkedSetOf("$artist $album", "$album $artist")
+                    var best = -1
+                    for (term in queries) {
+                        val q = URLEncoder.encode(term, "UTF-8")
+                        val data = getJson("https://api.deezer.com/search/album?q=$q&limit=50").optJSONArray("data") ?: continue
+                        for (i in 0 until data.length()) {
+                            val item = data.optJSONObject(i) ?: continue
+                            val candidateArtist = item.optJSONObject("artist")?.optString("name", "").orEmpty()
+                            val candidateAlbum = item.optString("title", "")
+                            val image = item.optString("cover_xl", "")
+                            val candidateScore = score(candidateArtist, "", candidateAlbum)
+                            if (image.isNotBlank() && candidateScore > best) {
+                                best = candidateScore
+                                artwork = image
+                            }
+                        }
+                        if (best >= 36) break
+                    }
+                    if (best < 28) artwork = ""
+                }
+
+                // Final artist-photo fallback for tracks whose album artwork is absent.
+                // Require an exact normalized artist name to avoid showing another band.
+                if (artwork.isBlank() && artist.isNotBlank()) {
+                    val q = URLEncoder.encode(artist, "UTF-8")
+                    val data = getJson("https://api.deezer.com/search/artist?q=$q&limit=30").optJSONArray("data") ?: JSONArray()
+                    val wantedArtist = clean(artist)
+                    var best = -1
+                    for (i in 0 until data.length()) {
+                        val item = data.optJSONObject(i) ?: continue
+                        val candidateArtist = clean(item.optString("name", ""))
+                        if (candidateArtist != wantedArtist) continue
+                        val image = item.optString("picture_xl", "").ifBlank {
+                            item.optString("picture_big", "")
+                        }
+                        if (image.isNotBlank()) {
+                            val score = if (candidateArtist == wantedArtist) 100 else 0
+                            if (score > best) {
+                                best = score
+                                artwork = image
+                            }
+                        }
+                    }
+                }
+
                 if (artwork.isNotBlank()) {
                     val result = artwork.replace("100x100bb", "600x600bb")
                     runOnUiThread {
