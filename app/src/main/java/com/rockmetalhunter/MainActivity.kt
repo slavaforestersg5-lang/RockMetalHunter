@@ -3130,6 +3130,45 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
+                // Cover Art Archive release-group fallback. Some albums have artwork
+                // attached to the release group rather than an individual release.
+                // Require the exact normalized artist before accepting any image.
+                if (artwork.isBlank() && artist.isNotBlank() && album.isNotBlank()) {
+                    val query = URLEncoder.encode("releasegroup:\"$album\" AND artist:\"$artist\"", "UTF-8")
+                    val groups = getJson("https://musicbrainz.org/ws/2/release-group/?query=$query&fmt=json&limit=25")
+                        .optJSONArray("release-groups") ?: JSONArray()
+                    val groupIds = ArrayList<String>()
+                    var bestGroup = -1
+                    for (i in 0 until groups.length()) {
+                        val group = groups.optJSONObject(i) ?: continue
+                        val groupArtist = group.optJSONArray("artist-credit")?.optJSONObject(0)
+                            ?.optJSONObject("artist")?.optString("name", "").orEmpty()
+                        if (clean(groupArtist) != clean(artist)) continue
+                        val groupTitle = group.optString("title", "")
+                        val candidateScore = score(groupArtist, "", groupTitle)
+                        val id = group.optString("id", "")
+                        if (id.isNotBlank() && candidateScore > bestGroup) {
+                            bestGroup = candidateScore
+                            groupIds.add(0, id)
+                        }
+                    }
+                    for (id in groupIds.take(5)) {
+                        try {
+                            val images = getJson("https://coverartarchive.org/release-group/$id")
+                                .optJSONArray("images") ?: continue
+                            for (i in 0 until images.length()) {
+                                val image = images.optJSONObject(i) ?: continue
+                                if (image.optBoolean("front", i == 0)) {
+                                    artwork = image.optJSONObject("thumbnails")?.optString("large", "").orEmpty()
+                                        .ifBlank { image.optString("image", "") }
+                                    if (artwork.isNotBlank()) break
+                                }
+                            }
+                        } catch (_: Exception) { }
+                        if (artwork.isNotBlank()) break
+                    }
+                }
+
                 // Wider album catalog fallback: search Deezer albums directly when
                 // Apple and MusicBrainz do not return a confident album match.
                 if (artwork.isBlank() && artist.isNotBlank() && album.isNotBlank()) {
