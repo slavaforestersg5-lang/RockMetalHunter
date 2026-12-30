@@ -270,7 +270,9 @@ internal class ArtistInfoRepository(context: Context) {
                 .lowercase(Locale.ROOT)
             if (category.contains("music") || category.contains("band") ||
                 category.contains("metal") || category.contains("rock") ||
-                category.contains("musician")) {
+                category.contains("musician") || category.contains("музич") ||
+                category.contains("гурт") || category.contains("метал") ||
+                category.contains("рок") || category.contains("музикант")) {
                 isMusicArticle = true
                 break
             }
