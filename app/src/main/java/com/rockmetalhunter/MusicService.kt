@@ -216,6 +216,10 @@ class MusicService : MediaSessionService() {
                     if (!isClosing && current != null && index >= 0 &&
                         requestedMediaId.isNotBlank() && current.mediaId == requestedMediaId &&
                         imageUrl.isNotBlank() && artworkBytes != null && artworkBytes.isNotEmpty()) {
+                        // A UI artwork update is authoritative for this media item.
+                        // Invalidate any slower URI download started by the transition
+                        // listener so it cannot overwrite these newer bytes afterward.
+                        artworkRequestId.incrementAndGet()
                         val metadata = current.mediaMetadata.buildUpon()
                             .setArtworkUri(android.net.Uri.parse(imageUrl))
                             .setArtworkData(artworkBytes, androidx.media3.common.MediaMetadata.PICTURE_TYPE_FRONT_COVER)
