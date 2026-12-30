@@ -3022,10 +3022,18 @@ class MainActivity : AppCompatActivity() {
                         JSONObject(stream?.bufferedReader()?.use { it.readText() } ?: "{}")
                     } finally { connection.disconnect() }
                 }
-                fun clean(value: String): String = value.lowercase(java.util.Locale.ROOT)
-                    .replace(Regex("\\(.*?\\)|\\[.*?\\]"), " ")
-                    .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
-                    .replace(Regex("\\s+"), " ").trim()
+                // Fold accents before matching artist names: Ill Niño and Ill Nino
+                // must resolve to the same catalog artist across Apple, Deezer and MusicBrainz.
+                fun clean(value: String): String {
+                    val folded = java.text.Normalizer.normalize(
+                        value.lowercase(java.util.Locale.ROOT),
+                        java.text.Normalizer.Form.NFD
+                    ).replace(Regex("\\p{M}+"), "")
+                    return folded
+                        .replace(Regex("\\(.*?\\)|\\[.*?\\]"), " ")
+                        .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+                        .replace(Regex("\\s+"), " ").trim()
+                }
                 fun score(a: String, t: String, al: String): Int {
                     val ca = clean(a); val ct = clean(t); val cal = clean(al)
                     val qa = clean(artist); val qt = clean(title); val qal = clean(album)
