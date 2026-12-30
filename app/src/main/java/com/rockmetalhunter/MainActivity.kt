@@ -1767,12 +1767,23 @@ class MainActivity : AppCompatActivity() {
     private fun loadCover(imageUrl: String) {
         if (!::coverImage.isInitialized) return
         val requestId = ++coverRequestId
+        val requestedMediaId = controller?.currentMediaItem?.mediaId
         if (imageUrl.isBlank()) {
             coverImage.setImageResource(android.R.drawable.ic_media_play)
             return
         }
         coverMemoryCache.get(imageUrl)?.let { cached ->
             coverImage.setImageBitmap(cached)
+            // A memory-cache hit must also publish artwork to Media3. Otherwise
+            // the in-app cover changes while Android's lock-screen/notification
+            // card keeps the previous track's artwork.
+            if (requestedMediaId != null && controller?.currentMediaItem?.mediaId == requestedMediaId) {
+                val bytes = java.io.ByteArrayOutputStream().use { output ->
+                    cached.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, output)
+                    output.toByteArray()
+                }
+                publishArtworkToMediaSession(imageUrl, bytes)
+            }
             return
         }
         coverImage.setImageResource(android.R.drawable.ic_media_play)
@@ -1828,7 +1839,10 @@ class MainActivity : AppCompatActivity() {
                         output.toByteArray()
                     }
                     runOnUiThread {
-                        if (requestId == coverRequestId) {
+                        // Do not let a slow artwork request for the previous track
+                        // overwrite the newly selected track's system media card.
+                        if (requestId == coverRequestId &&
+                            (requestedMediaId == null || controller?.currentMediaItem?.mediaId == requestedMediaId)) {
                             coverImage.setImageBitmap(loaded)
                             publishArtworkToMediaSession(imageUrl, bytes)
                         }
