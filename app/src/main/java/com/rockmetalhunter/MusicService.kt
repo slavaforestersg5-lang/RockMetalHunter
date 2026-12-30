@@ -4,6 +4,12 @@ import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.graphics.BitmapFactory
+import com.google.common.util.concurrent.ListenableFuture
+import androidx.media3.session.CacheBitmapLoader
+import androidx.media3.datasource.DataSourceBitmapLoader
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.BitmapLoader
+import android.net.Uri
 import java.io.ByteArrayOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
@@ -51,7 +57,9 @@ class MusicService : MediaSessionService() {
             setHandleAudioBecomingNoisy(true)
         }
         currentAudioSessionId = player.audioSessionId
-        mediaSession = MediaSession.Builder(this, player).build()
+        mediaSession = MediaSession.Builder(this, player)
+            .setBitmapLoader(createArtworkBitmapLoader())
+            .build()
         // Lock-screen controls can change tracks while MainActivity is stopped and
         // its MediaController is disconnected. Resolve the next item's artwork here,
         // in the service that owns the active MediaSession.
@@ -118,6 +126,35 @@ class MusicService : MediaSessionService() {
                 connection?.disconnect()
             }
         }
+    }
+
+
+    @OptIn(UnstableApi::class)
+    private fun createArtworkBitmapLoader(): BitmapLoader {
+        val source = DataSourceBitmapLoader(this)
+        // On Android 11, Media3 bridges the session metadata to the legacy
+        // platform MediaSession. Prefer the current item's artworkUri over
+        // embedded artworkData, which can belong to a previous/stale source.
+        val uriFirstLoader = object : BitmapLoader {
+            override fun supportsMimeType(mimeType: String): Boolean =
+                source.supportsMimeType(mimeType)
+
+            override fun decodeBitmap(data: ByteArray): ListenableFuture<Bitmap> =
+                source.decodeBitmap(data)
+
+            override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> =
+                source.loadBitmap(uri)
+
+            override fun loadBitmapFromMetadata(metadata: MediaMetadata): ListenableFuture<Bitmap>? {
+                val artworkUri = metadata.artworkUri
+                return if (artworkUri != null) {
+                    source.loadBitmap(artworkUri)
+                } else {
+                    metadata.artworkData?.let { source.decodeBitmap(it) }
+                }
+            }
+        }
+        return CacheBitmapLoader(uriFirstLoader)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
