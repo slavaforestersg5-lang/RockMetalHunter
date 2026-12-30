@@ -27,7 +27,7 @@ internal class ArtistInfoRepository(context: Context) {
     )
 
     private val appContext = context.applicationContext
-    private val prefs = appContext.getSharedPreferences("artist_info_cache_v3", Context.MODE_PRIVATE)
+    private val prefs = appContext.getSharedPreferences("artist_info_cache_v4", Context.MODE_PRIVATE)
 
     companion object {
         @Volatile private var lastMusicBrainzRequestAt = 0L
@@ -36,7 +36,7 @@ internal class ArtistInfoRepository(context: Context) {
     fun load(artistName: String): ArtistInfo {
         val requested = artistName.trim()
         require(requested.isNotBlank()) { "Не вказано назву виконавця" }
-        val cacheKey = "artist_v2_" + requested.lowercase(Locale.ROOT).hashCode()
+        val cacheKey = "artist_v3_" + requested.lowercase(Locale.ROOT).hashCode()
         prefs.getString(cacheKey, null)?.let {
             try { return fromJson(JSONObject(it)) } catch (_: Exception) { }
         }
@@ -253,12 +253,30 @@ internal class ArtistInfoRepository(context: Context) {
         if (bestTitle.isBlank() || bestScore < 100) return ""
         val page = URLEncoder.encode(bestTitle, "UTF-8")
         val response = getJson(
-            "https://$language.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&exsectionformat=plain&redirects=1&format=json&titles=$page"
+            "https://$language.wikipedia.org/w/api.php?action=query&prop=extracts|pageprops|categories&cllimit=100&clshow=!hidden&explaintext=1&exsectionformat=plain&redirects=1&format=json&titles=$page"
         )
         val pages = response.optJSONObject("query")?.optJSONObject("pages") ?: return ""
         val keys = pages.keys()
         if (!keys.hasNext()) return ""
-        return pages.optJSONObject(keys.next())?.optString("extract").orEmpty().trim().take(7000)
+        val article = pages.optJSONObject(keys.next()) ?: return ""
+        // Exact title matching alone is not enough: common phrases such as
+        // "Demon Hunter" can resolve to a definition/disambiguation article.
+        // Only accept a real music-related article, never a generic concept page.
+        if (article.optJSONObject("pageprops")?.has("disambiguation") == true) return ""
+        val categories = article.optJSONArray("categories") ?: return ""
+        var isMusicArticle = false
+        for (i in 0 until categories.length()) {
+            val category = categories.optJSONObject(i)?.optString("title").orEmpty()
+                .lowercase(Locale.ROOT)
+            if (category.contains("music") || category.contains("band") ||
+                category.contains("metal") || category.contains("rock") ||
+                category.contains("musician")) {
+                isMusicArticle = true
+                break
+            }
+        }
+        if (!isMusicArticle) return ""
+        return article.optString("extract").trim().take(7000)
     }
 
     private fun getJson(address: String): JSONObject {
