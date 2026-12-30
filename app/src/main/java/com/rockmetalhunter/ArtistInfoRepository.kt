@@ -61,7 +61,7 @@ internal class ArtistInfoRepository(context: Context) {
             }
             return candidate to candidateScore
         }
-        val exactQuery = URLEncoder.encode("artist:\"$requested\"", "UTF-8")
+        val exactQuery = URLEncoder.encode("artist:\"${foldDiacritics(requested)}\"", "UTF-8")
         var lookupFailure: Exception? = null
         var selectedPair: Pair<JSONObject?, Int> = null to -1
         try {
