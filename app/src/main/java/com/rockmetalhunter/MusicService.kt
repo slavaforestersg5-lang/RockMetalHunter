@@ -43,6 +43,8 @@ private class ChannelMixRenderersFactory(
         enableAudioOutputPlaybackParams: Boolean
     ): AudioSink {
         return DefaultAudioSink.Builder(context)
+            .setEnableFloatOutput(enableFloatOutput)
+            .setEnableAudioTrackPlaybackParams(enableAudioOutputPlaybackParams)
             .setAudioProcessors(arrayOf(channelProcessor))
             .build()
     }
