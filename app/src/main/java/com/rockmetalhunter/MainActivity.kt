@@ -33,6 +33,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URLEncoder
 import java.net.URL
+import java.text.Normalizer
 import java.util.LinkedHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.ArrayBlockingQueue
@@ -2851,7 +2852,8 @@ class MainActivity : AppCompatActivity() {
                     } finally { conn.disconnect() }
                 }
 
-                fun clean(value: String): String = value.lowercase()
+                fun clean(value: String): String = Normalizer.normalize(value.lowercase(), Normalizer.Form.NFD)
+                    .replace(Regex("\\p{M}+"), "")
                     .replace(Regex("\\(.*?\\)|\\[.*?\\]"), " ")
                     .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
                     .replace(Regex("\\s+"), " ").trim()
