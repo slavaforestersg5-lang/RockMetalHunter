@@ -1861,19 +1861,22 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun publishArtworkToMediaSession(imageUrl: String, artworkBytes: ByteArray) {
-        val p = controller ?: return
-        val index = p.currentMediaItemIndex
-        val current = p.currentMediaItem ?: return
-        val oldMetadata = current.mediaMetadata
-        if (oldMetadata.artworkData != null && oldMetadata.artworkUri?.toString() == imageUrl) return
-        val metadata = oldMetadata.buildUpon()
-            .setArtworkUri(Uri.parse(imageUrl))
-            .setArtworkData(artworkBytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
-            .build()
-        val updated = current.buildUpon().setMediaMetadata(metadata).build()
+        val current = controller?.currentMediaItem ?: return
+        val mediaId = current.mediaId
+        if (mediaId.isBlank() || imageUrl.isBlank() || artworkBytes.isEmpty()) return
+        // Send artwork to the service that owns the ExoPlayer/MediaSession.
+        // The service validates mediaId again before replacing metadata, preventing
+        // a late artwork response from being attached to the next track.
+        val intent = android.content.Intent(this, MusicService::class.java).apply {
+            action = MusicService.ACTION_UPDATE_ARTWORK
+            putExtra("media_id", mediaId)
+            putExtra("artwork_url", imageUrl)
+            putExtra("artwork_bytes", artworkBytes)
+        }
         try {
-            p.replaceMediaItem(index, updated)
+            startService(intent)
         } catch (_: Exception) {
+            // Playback remains available even if the service rejects metadata refresh.
         }
     }
 
