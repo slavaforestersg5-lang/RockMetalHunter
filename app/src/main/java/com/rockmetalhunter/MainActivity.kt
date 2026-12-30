@@ -2546,7 +2546,9 @@ class MainActivity : AppCompatActivity() {
             bandLabels.forEachIndexed { index, label ->
                 val db = actual[index] / 100f
                 val formatted = if (db > 0f) "+${db.toInt()}" else db.toInt().toString()
-                label.text = "${names[index]}: $formatted dB"
+                val trim = trimLevels[index]
+                val trimText = if (trim > 0) "+$trim" else trim.toString()
+                label.text = "${names[index]}: $formatted dB (корекція $trimText дБ)"
             }
         }
         fun persistAndApplyBands() {
