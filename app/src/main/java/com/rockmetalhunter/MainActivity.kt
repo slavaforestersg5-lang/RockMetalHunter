@@ -947,6 +947,7 @@ class MainActivity : AppCompatActivity() {
                 try {
                     controller = future.get()
                     restoreSavedEqualizerSettings()
+                    restoreMonoOutputMode()
                     if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                         auroraVisualizer.attachToAudioSession(MusicService.currentAudioSessionId)
                     } else {
@@ -2477,6 +2478,29 @@ class MainActivity : AppCompatActivity() {
         try { startService(intent) } catch (_: Exception) { }
     }
 
+    private fun sendMonoOutputMode(mode: Int) {
+        val safeMode = mode.coerceIn(0, 2)
+        getSharedPreferences("rockmetal", MODE_PRIVATE).edit()
+            .putInt("eq_mono_output_mode", safeMode)
+            .apply()
+        val intent = android.content.Intent(this, MusicService::class.java).apply {
+            action = MusicService.ACTION_MONO_OUTPUT
+            putExtra("mode", safeMode)
+        }
+        try { startService(intent) }
+        catch (_: Exception) { status.text = "Не вдалося змінити режим моно" }
+    }
+
+    private fun restoreMonoOutputMode() {
+        val mode = getSharedPreferences("rockmetal", MODE_PRIVATE)
+            .getInt("eq_mono_output_mode", 0).coerceIn(0, 2)
+        val intent = android.content.Intent(this, MusicService::class.java).apply {
+            action = MusicService.ACTION_MONO_OUTPUT
+            putExtra("mode", mode)
+        }
+        try { startService(intent) } catch (_: Exception) { }
+    }
+
     private fun restoreSavedEqualizerSettings() {
         val prefs = getSharedPreferences("rockmetal", MODE_PRIVATE)
         if (!prefs.contains("eq_enabled")) return
@@ -2515,6 +2539,33 @@ class MainActivity : AppCompatActivity() {
         boostRow.addView(bassBoostButton, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(5) })
         boostRow.addView(trebleBoostButton, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(5) })
         layout.addView(boostRow)
+
+        val monoRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(5), 0, dp(5))
+        }
+        monoRow.addView(TextView(this).apply {
+            text = "ЗВЕДЕННЯ КАНАЛІВ"
+            textSize = 11f
+            setTextColor(0xFFFF8057.toInt())
+        }, LinearLayout.LayoutParams(0, -2, 1f))
+        val monoOutputPicker = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                listOf("Стерео", "Моно → лівий", "Моно → правий")
+            )
+            setSelection(eqPrefs.getInt("eq_mono_output_mode", 0).coerceIn(0, 2))
+        }
+        monoRow.addView(monoOutputPicker, LinearLayout.LayoutParams(dp(160), dp(44)))
+        monoOutputPicker.onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+            override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+            override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                sendMonoOutputMode(position)
+            }
+        }
+        layout.addView(monoRow)
         layout.addView(presetPicker)
         val names = listOf("60 Гц · Саббас", "150 Гц · Бас", "400 Гц · Нижня середина", "1 кГц · Середина", "2,4 кГц · Присутність", "6 кГц · Верхня середина", "15 кГц · Високі")
         val sliders = ArrayList<SeekBar>()
