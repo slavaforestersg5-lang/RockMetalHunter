@@ -943,6 +943,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 try {
                     controller = future.get()
+                    restoreSavedEqualizerSettings()
                     if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                         auroraVisualizer.attachToAudioSession(MusicService.currentAudioSessionId)
                     } else {
@@ -2428,6 +2429,26 @@ class MainActivity : AppCompatActivity() {
         getSharedPreferences("rockmetal", MODE_PRIVATE).edit().putString("eq_custom_presets", array.toString()).apply()
     }
 
+    private fun sendEqualizerCustomLevels(levels: IntArray) {
+        val intent = android.content.Intent(this, MusicService::class.java).apply {
+            action = MusicService.ACTION_EQ_CUSTOM
+            putExtra("levels", levels)
+        }
+        try { startService(intent) } catch (_: Exception) { }
+    }
+
+    private fun restoreSavedEqualizerSettings() {
+        val prefs = getSharedPreferences("rockmetal", MODE_PRIVATE)
+        if (!prefs.contains("eq_enabled")) return
+        if (!prefs.getBoolean("eq_enabled", true)) {
+            sendEqualizerCommand(MusicService.ACTION_EQ_DISABLE)
+            return
+        }
+        val levels = prefs.getString("eq_band_levels", null)?.split(",")
+            ?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 7 }?.toIntArray()
+        if (levels != null) sendEqualizerCustomLevels(levels)
+    }
+
     private fun showEqualizerDialog() {
         val layout = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(10), dp(18), dp(8)) }
         val allPresets = builtInEqPresets() + loadCustomEqPresets()
@@ -2435,6 +2456,8 @@ class MainActivity : AppCompatActivity() {
         var selectedPresetName = eqPrefs.getString("eq_selected_preset", "Рок") ?: "Рок"
         var bassBoostEnabled = eqPrefs.getBoolean("eq_bass_boost", false)
         var trebleBoostEnabled = eqPrefs.getBoolean("eq_treble_boost", false)
+        val savedBandLevels = eqPrefs.getString("eq_band_levels", null)?.split(",")
+            ?.mapNotNull { it.toIntOrNull() }?.takeIf { it.size == 7 }?.toIntArray()
         val presetPicker = Spinner(this).apply {
             adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, allPresets.map { it.name })
         }
@@ -2462,7 +2485,12 @@ class MainActivity : AppCompatActivity() {
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
                         label.text = "$name: ${if (progress > 15) "+" else ""}${progress - 15} dB"
-                        if (fromUser) sendEqualizerCommand(MusicService.ACTION_EQ_BAND, band = index, level = (progress - 15) * 100)
+                        if (fromUser) {
+                            val levels = IntArray(7) { (sliders.getOrNull(it)?.progress?.minus(15) ?: 0) * 100 }
+                            levels[index] = (progress - 15) * 100
+                            eqPrefs.edit().putString("eq_band_levels", levels.joinToString(",")).putBoolean("eq_enabled", true).apply()
+                            sendEqualizerCommand(MusicService.ACTION_EQ_BAND, band = index, level = levels[index])
+                        }
                     }
                     override fun onStartTrackingTouch(bar: SeekBar?) {}
                     override fun onStopTrackingTouch(bar: SeekBar?) {}
@@ -2478,6 +2506,7 @@ class MainActivity : AppCompatActivity() {
             selectedPresetName = preset.name
             eqPrefs.edit().putString("eq_selected_preset", selectedPresetName).apply()
             val levels = adjustedPresetLevels(preset)
+            eqPrefs.edit().putString("eq_band_levels", levels.joinToString(",")).putBoolean("eq_enabled", true).apply()
             levels.forEachIndexed { index, level -> sliders[index].progress = (level / 100 + 15).coerceIn(0, 30) }
             if (preset.custom) {
                 val intent = android.content.Intent(this, MusicService::class.java).apply {
@@ -2514,6 +2543,10 @@ class MainActivity : AppCompatActivity() {
                 allPresets.getOrNull(position)?.let { applyPreset(it) }
             }
         }
+        if (savedBandLevels != null) {
+            savedBandLevels.forEachIndexed { index, level -> sliders[index].progress = (level / 100 + 15).coerceIn(0, 30) }
+            sendEqualizerCustomLevels(savedBandLevels)
+        }
         layout.addView(Button(this).apply {
             text = "＋ ЗБЕРЕГТИ СВІЙ ПРЕСЕТ"; isAllCaps = false
             setOnClickListener {
@@ -2547,7 +2580,10 @@ class MainActivity : AppCompatActivity() {
         })
         AlertDialog.Builder(this).setTitle("Еквалайзер").setView(layout)
             .setPositiveButton("ГОТОВО", null)
-            .setNeutralButton("ВИМКНУТИ") { _, _ -> sendEqualizerCommand(MusicService.ACTION_EQ_DISABLE) }
+            .setNeutralButton("ВИМКНУТИ") { _, _ ->
+                eqPrefs.edit().putBoolean("eq_enabled", false).apply()
+                sendEqualizerCommand(MusicService.ACTION_EQ_DISABLE)
+            }
             .show()
     }
 
