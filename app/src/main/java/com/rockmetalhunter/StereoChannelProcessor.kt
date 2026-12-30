@@ -2,6 +2,7 @@ package com.rockmetalhunter
 
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
+import androidx.media3.common.util.UnstableApi
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import kotlin.math.roundToInt
@@ -10,6 +11,7 @@ import kotlin.math.roundToInt
  * Folds stereo PCM toward one ear without changing ExoPlayer's global volume.
  * At the center the original stereo signal is passed through unchanged.
  */
+@UnstableApi
 class StereoChannelProcessor : AudioProcessor {
     @Volatile
     var balance: Float = 0f
