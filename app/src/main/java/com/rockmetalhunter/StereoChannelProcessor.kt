@@ -34,8 +34,8 @@ class StereoChannelProcessor : AudioProcessor {
     override fun queueInput(inputBuffer: ByteBuffer) {
         if (!isActive() || !inputBuffer.hasRemaining()) return
         val bytes = inputBuffer.remaining()
-        val output = ByteBuffer.allocateDirect(bytes).order(ByteOrder.LITTLE_ENDIAN)
-        val input = inputBuffer.slice().order(ByteOrder.LITTLE_ENDIAN)
+        val output = ByteBuffer.allocateDirect(bytes).order(ByteOrder.nativeOrder())
+        val input = inputBuffer.slice().order(ByteOrder.nativeOrder())
         val amount = balance
         while (input.remaining() >= 4) {
             val left = input.short.toInt()
