@@ -3,10 +3,17 @@ package com.rockmetalhunter
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.graphics.BitmapFactory
+import java.io.ByteArrayOutputStream
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 import android.media.audiofx.Equalizer
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
@@ -19,6 +26,8 @@ class MusicService : MediaSessionService() {
     private var equalizer: Equalizer? = null
     @Volatile private var isClosing = false
     private var playerReleased = false
+    private val artworkExecutor = Executors.newSingleThreadExecutor()
+    private val artworkRequestId = AtomicLong(0L)
 
     companion object {
         @Volatile var currentAudioSessionId: Int = 0
@@ -43,6 +52,72 @@ class MusicService : MediaSessionService() {
         }
         currentAudioSessionId = player.audioSessionId
         mediaSession = MediaSession.Builder(this, player).build()
+        // Lock-screen controls can change tracks while MainActivity is stopped and
+        // its MediaController is disconnected. Resolve the next item's artwork here,
+        // in the service that owns the active MediaSession.
+        player.addListener(object : androidx.media3.common.Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                loadArtworkForCurrentItem(mediaItem)
+            }
+        })
+        loadArtworkForCurrentItem(player.currentMediaItem)
+    }
+
+
+    private fun loadArtworkForCurrentItem(mediaItem: MediaItem?) {
+        val item = mediaItem ?: return
+        val mediaId = item.mediaId
+        val uri = item.mediaMetadata.artworkUri ?: return
+        val imageUrl = uri.toString()
+        if (mediaId.isBlank() || !(imageUrl.startsWith("https://") || imageUrl.startsWith("http://"))) return
+        val requestId = artworkRequestId.incrementAndGet()
+        artworkExecutor.execute {
+            var connection: HttpURLConnection? = null
+            try {
+                connection = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 6000
+                    readTimeout = 7000
+                    instanceFollowRedirects = true
+                    useCaches = true
+                    setRequestProperty("Accept", "image/*")
+                }
+                val bytes = connection.inputStream.use { input ->
+                    val output = ByteArrayOutputStream()
+                    val buffer = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val count = input.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        if (total > 12 * 1024 * 1024) throw java.io.IOException("Artwork response too large")
+                        output.write(buffer, 0, count)
+                    }
+                    output.toByteArray()
+                }
+                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@execute
+                Handler(Looper.getMainLooper()).post {
+                    val current = player.currentMediaItem
+                    if (!isClosing && artworkRequestId.get() == requestId &&
+                        current != null && current.mediaId == mediaId &&
+                        current.mediaMetadata.artworkUri?.toString() == imageUrl) {
+                        val updatedMetadata = current.mediaMetadata.buildUpon()
+                            .setArtworkUri(uri)
+                            .setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+                            .build()
+                        val index = player.currentMediaItemIndex
+                        if (index >= 0) {
+                            player.replaceMediaItem(index, current.buildUpon().setMediaMetadata(updatedMetadata).build())
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+                // A missing remote cover must never interrupt audio playback.
+            } finally {
+                connection?.disconnect()
+            }
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
@@ -251,6 +326,8 @@ class MusicService : MediaSessionService() {
             playerReleased = true
         }
         currentAudioSessionId = 0
+        artworkRequestId.incrementAndGet()
+        artworkExecutor.shutdownNow()
         // Also cancel the non-foreground notification used for paused playback.
         removeMediaNotification()
         super.onDestroy()
