@@ -2544,21 +2544,24 @@ class MainActivity : AppCompatActivity() {
         }
         fun applyPreset(preset: EqPreset) {
             selectedPresetName = preset.name
-            eqPrefs.edit().putString("eq_selected_preset", selectedPresetName).apply()
             val levels = adjustedPresetLevels(preset)
-            eqPrefs.edit().putString("eq_band_levels", levels.joinToString(",")).putBoolean("eq_enabled", true).apply()
-            levels.forEachIndexed { index, level -> sliders[index].progress = (level / 100 + 15).coerceIn(0, 30) }
-            if (preset.custom) {
-                val intent = android.content.Intent(this, MusicService::class.java).apply {
-                    action = MusicService.ACTION_EQ_CUSTOM
-                    putExtra("levels", levels)
-                }
-                try { startService(intent) } catch (_: Exception) { status.text = "Помилка еквалайзера" }
-            } else {
-                sendEqualizerCommand(MusicService.ACTION_EQ_PRESET, preset = builtInEqPresets().indexOfFirst { it.name == preset.name }.coerceAtLeast(0))
-                if (bassBoostEnabled) sendEqualizerCommand(MusicService.ACTION_EQ_BAND, band = 0, level = levels[0])
-                if (trebleBoostEnabled) sendEqualizerCommand(MusicService.ACTION_EQ_BAND, band = 6, level = levels[6])
+
+            // Update the visible seven-band controls explicitly. Do not rely on
+            // Spinner/SeekBar callbacks to synchronize the UI after a preset change.
+            eqPrefs.edit()
+                .putString("eq_selected_preset", selectedPresetName)
+                .putString("eq_band_levels", levels.joinToString(","))
+                .putBoolean("eq_enabled", true)
+                .apply()
+            levels.forEachIndexed { index, level ->
+                val progress = (level / 100 + 15).coerceIn(0, 30)
+                sliders[index].progress = progress
             }
+
+            // Always send the exact levels represented by the selected preset.
+            // This avoids a second, separately maintained preset-index mapping in
+            // MusicService from applying values that differ from the UI.
+            sendEqualizerCustomLevels(levels)
         }
         fun refreshBoosts() {
             styleBoostButton(bassBoostButton, bassBoostEnabled, "БАС +")
