@@ -11,7 +11,7 @@ import kotlin.math.roundToInt
  * Folds stereo PCM toward one ear without changing ExoPlayer's global volume.
  * At the center the original stereo signal is passed through unchanged.
  */
-@UnstableApi
+@OptIn(UnstableApi::class)
 class StereoChannelProcessor : AudioProcessor {
     @Volatile
     var balance: Float = 0f
