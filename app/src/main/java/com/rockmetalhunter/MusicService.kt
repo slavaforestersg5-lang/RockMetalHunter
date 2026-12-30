@@ -1,5 +1,6 @@
 package com.rockmetalhunter
 
+import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
@@ -22,15 +23,39 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import kotlin.math.roundToInt
 
+@OptIn(UnstableApi::class)
+private class ChannelMixRenderersFactory(
+    context: Context,
+    private val channelProcessor: StereoChannelProcessor
+) : DefaultRenderersFactory(context) {
+    @OptIn(UnstableApi::class)
+    override fun buildAudioSink(
+        context: Context,
+        enableFloatOutput: Boolean,
+        enableAudioOutputPlaybackParams: Boolean
+    ): AudioSink {
+        return DefaultAudioSink.Builder(context)
+            .setEnableFloatOutput(enableFloatOutput)
+            .setEnableAudioTrackPlaybackParams(enableAudioOutputPlaybackParams)
+            .setAudioProcessors(arrayOf(channelProcessor))
+            .build()
+    }
+}
+
+@OptIn(UnstableApi::class)
 class MusicService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
     private lateinit var player: ExoPlayer
     private var equalizer: Equalizer? = null
+    private val channelProcessor = StereoChannelProcessor()
     @Volatile private var isClosing = false
     private var playerReleased = false
     private val artworkExecutor = Executors.newSingleThreadExecutor()
@@ -42,6 +67,7 @@ class MusicService : MediaSessionService() {
         const val ACTION_EQ_BAND = "com.rockmetalhunter.EQ_BAND"
         const val ACTION_EQ_DISABLE = "com.rockmetalhunter.EQ_DISABLE"
         const val ACTION_EQ_CUSTOM = "com.rockmetalhunter.EQ_CUSTOM"
+        const val ACTION_CHANNEL_MIX = "com.rockmetalhunter.CHANNEL_MIX"
         const val ACTION_SLEEP_TIMER = "com.rockmetalhunter.SLEEP_TIMER"
         const val ACTION_SLEEP_CANCEL = "com.rockmetalhunter.SLEEP_CANCEL"
         const val ACTION_CLOSE_APP = "com.rockmetalhunter.CLOSE_APP"
@@ -53,7 +79,9 @@ class MusicService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        player = ExoPlayer.Builder(this).build().apply {
+        channelProcessor.balance = getSharedPreferences("rockmetal", MODE_PRIVATE)
+            .getInt("eq_channel_balance", 0).coerceIn(-100, 100) / 100f
+        player = ExoPlayer.Builder(this, ChannelMixRenderersFactory(this, channelProcessor)).build().apply {
             setAudioAttributes(AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true)
             setHandleAudioBecomingNoisy(true)
         }
@@ -203,6 +231,9 @@ class MusicService : MediaSessionService() {
                     }
                 }
                 ACTION_EQ_DISABLE -> equalizer?.enabled = false
+                ACTION_CHANNEL_MIX -> {
+                    channelProcessor.balance = intent.getIntExtra("balance", 0).coerceIn(-100, 100) / 100f
+                }
                 ACTION_UPDATE_ARTWORK -> {
                     // The service owns the ExoPlayer and MediaSession. Update the
                     // actual session player here rather than relying on a remote
