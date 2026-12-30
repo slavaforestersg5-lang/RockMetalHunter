@@ -153,8 +153,12 @@ class MusicService : MediaSessionService() {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } catch (_: Exception) { }
         try {
-            getSystemService(android.app.NotificationManager::class.java)
-                ?.cancel(DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID)
+            val notificationManager = getSystemService(android.app.NotificationManager::class.java)
+            // Cancel every notification owned by this app, not only Media3's
+            // default ID. Some Android 11 SystemUI builds retain a paused
+            // MediaStyle card under a reassigned notification ID.
+            notificationManager?.cancelAll()
+            notificationManager?.cancel(DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID)
         } catch (_: Exception) { }
     }
 
