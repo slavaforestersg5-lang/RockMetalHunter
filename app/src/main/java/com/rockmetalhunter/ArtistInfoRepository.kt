@@ -27,7 +27,7 @@ internal class ArtistInfoRepository(context: Context) {
     )
 
     private val appContext = context.applicationContext
-    private val prefs = appContext.getSharedPreferences("artist_info_cache_v2", Context.MODE_PRIVATE)
+    private val prefs = appContext.getSharedPreferences("artist_info_cache_v3", Context.MODE_PRIVATE)
 
     companion object {
         @Volatile private var lastMusicBrainzRequestAt = 0L
@@ -238,19 +238,19 @@ internal class ArtistInfoRepository(context: Context) {
                 val snippet = android.text.Html.fromHtml(
                     hit.optString("snippet"), android.text.Html.FROM_HTML_MODE_LEGACY
                 ).toString().lowercase(Locale.ROOT)
-                var score = when {
+                // Biography titles must identify the requested artist explicitly.
+                // Token overlap and snippets are not identity evidence: e.g.
+                // "Bleed From Within" must never match "Within Temptation".
+                val score = when {
                     normalizedTitle == normalizedArtist -> 120
-                    normalizedTitle.startsWith(normalizedArtist) -> 95
-                    normalizedTitle.contains(normalizedArtist) -> 80
-                    else -> tokenScore(normalizedArtist, normalizedTitle)
+                    normalizedTitle.startsWith("$normalizedArtist ") -> 105
+                    else -> -1
                 }
-                if (snippet.contains("музичн") || snippet.contains("рок-гурт") || snippet.contains("band")) score += 12
-                if (snippet.contains("альбом") || snippet.contains("дискограф")) score += 4
                 if (score > bestScore) { bestScore = score; bestTitle = title }
             }
             if (bestScore >= 120) break
         }
-        if (bestTitle.isBlank() || bestScore < 45) return ""
+        if (bestTitle.isBlank() || bestScore < 100) return ""
         val page = URLEncoder.encode(bestTitle, "UTF-8")
         val response = getJson(
             "https://$language.wikipedia.org/w/api.php?action=query&prop=extracts&explaintext=1&exsectionformat=plain&redirects=1&format=json&titles=$page"
