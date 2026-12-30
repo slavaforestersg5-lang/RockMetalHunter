@@ -31,6 +31,7 @@ import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import kotlin.math.roundToInt
 
+@OptIn(UnstableApi::class)
 private class ChannelMixRenderersFactory(
     context: Context,
     private val channelProcessor: StereoChannelProcessor
