@@ -29,6 +29,7 @@ class MusicService : MediaSessionService() {
         const val ACTION_SLEEP_TIMER = "com.rockmetalhunter.SLEEP_TIMER"
         const val ACTION_SLEEP_CANCEL = "com.rockmetalhunter.SLEEP_CANCEL"
         const val ACTION_CLOSE_APP = "com.rockmetalhunter.CLOSE_APP"
+        const val ACTION_UPDATE_ARTWORK = "com.rockmetalhunter.UPDATE_ARTWORK"
     }
 
     private val sleepHandler = Handler(Looper.getMainLooper())
@@ -89,6 +90,26 @@ class MusicService : MediaSessionService() {
                     }
                 }
                 ACTION_EQ_DISABLE -> equalizer?.enabled = false
+                ACTION_UPDATE_ARTWORK -> {
+                    // The service owns the ExoPlayer and MediaSession. Update the
+                    // actual session player here rather than relying on a remote
+                    // MediaController command, which may not be permitted on all
+                    // Android 11 controller configurations.
+                    val requestedMediaId = intent.getStringExtra("media_id").orEmpty()
+                    val imageUrl = intent.getStringExtra("artwork_url").orEmpty()
+                    val artworkBytes = intent.getByteArrayExtra("artwork_bytes")
+                    val index = player.currentMediaItemIndex
+                    val current = player.currentMediaItem
+                    if (!isClosing && current != null && index >= 0 &&
+                        requestedMediaId.isNotBlank() && current.mediaId == requestedMediaId &&
+                        imageUrl.isNotBlank() && !artworkBytes.isNullOrEmpty()) {
+                        val metadata = current.mediaMetadata.buildUpon()
+                            .setArtworkUri(android.net.Uri.parse(imageUrl))
+                            .setArtworkData(artworkBytes, androidx.media3.common.MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+                            .build()
+                        player.replaceMediaItem(index, current.buildUpon().setMediaMetadata(metadata).build())
+                    }
+                }
                 ACTION_SLEEP_TIMER -> {
                     sleepRunnable?.let { sleepHandler.removeCallbacks(it) }
                     val minutes = intent.getIntExtra("minutes", 30).coerceIn(1, 240)
