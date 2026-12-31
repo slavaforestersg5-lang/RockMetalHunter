@@ -90,6 +90,26 @@ class MusicService : MediaSessionService() {
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 loadArtworkForCurrentItem(mediaItem)
             }
+
+            // ExoPlayer can enter IDLE after a playback failure while retaining
+            // playWhenReady=true. Media3 then exposes a pause action on Android's
+            // lock-screen card even though audio is no longer playing. Clear the
+            // play intent so the MediaSession publishes the correct Play action.
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                player.playWhenReady = false
+                player.pause()
+            }
+
+            // Also normalize an unexpected IDLE transition with a pending play
+            // request. Do not interfere with BUFFERING: network streams may need
+            // time to start and should retain their play intent.
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == androidx.media3.common.Player.STATE_IDLE &&
+                    player.playWhenReady && player.currentMediaItem != null) {
+                    player.playWhenReady = false
+                    player.pause()
+                }
+            }
         })
         loadArtworkForCurrentItem(player.currentMediaItem)
     }
