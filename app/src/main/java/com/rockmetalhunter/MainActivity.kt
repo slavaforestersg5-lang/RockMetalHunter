@@ -796,7 +796,8 @@ class MainActivity : AppCompatActivity() {
 
         val drawerWidth = resources.displayMetrics.widthPixels / 2
         val drawer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL            setPadding(dp(14), dp(18), dp(12), dp(14))
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(14), dp(18), dp(12), dp(14))
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 intArrayOf(0xFF1B3044.toInt(), 0xFF090F1B.toInt())).apply {
                 setStroke(dp(1), 0xFF4A91A5.toInt())
@@ -1195,7 +1196,8 @@ class MainActivity : AppCompatActivity() {
                     append(info.albums.joinToString("\n").ifBlank { "Дискографію не знайдено." })
                     append("\n\nДжерела: MusicBrainz та українська Вікіпедія. Дані можуть бути неповними.")
                 }
-                artistInfoOriginal = text                extraInfoText.text = text
+                artistInfoOriginal = text
+                extraInfoText.text = text
             }
         }
     }
@@ -1594,7 +1596,8 @@ class MainActivity : AppCompatActivity() {
             val errors = ArrayList<String>()
             try { searchAudius(genre).forEach { tracks[it.id] = it } } catch (_: Exception) { errors.add("Audius") }
             try { searchJamendo(genre).forEach { tracks[it.id] = it } } catch (_: Exception) { errors.add("Jamendo") }
-            try { searchInternetArchive(genre).forEach { tracks[it.id] = it } } catch (_: Exception) { errors.add("Archive") }            val found = tracks.values.toList()
+            try { searchInternetArchive(genre).forEach { tracks[it.id] = it } } catch (_: Exception) { errors.add("Archive") }
+            val found = tracks.values.toList()
             runOnUiThread {
                 if (requestId != contentRequestId) return@runOnUiThread
                 currentTracks = found
@@ -2392,7 +2395,8 @@ class MainActivity : AppCompatActivity() {
             row.addView(number, LinearLayout.LayoutParams(-2, -2))
             row.addView(thumbnail)
             row.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(queueButton, LinearLayout.LayoutParams(dp(42), dp(48)).apply { leftMargin = dp(6) })            val params = LinearLayout.LayoutParams(-1, -2).apply {
+            row.addView(queueButton, LinearLayout.LayoutParams(dp(42), dp(48)).apply { leftMargin = dp(6) })
+            val params = LinearLayout.LayoutParams(-1, -2).apply {
                 bottomMargin = dp(9)
             }
             results.addView(row, params)
@@ -2791,7 +2795,8 @@ class MainActivity : AppCompatActivity() {
                 .replace(Regex("^\\[?\\d{1,3}\\]?\\s*[-_. ]*"), "")
             val parts = clean.split(Regex("\\s+-\\s+")).map { it.trim() }.filter { it.isNotBlank() }
             if (parts.size >= 3) {
-                if (artist.isBlank() || artist.equals("unknown", true)) artist = parts.first().replace(Regex("^\\[?\\d{1,3}\\]?\\s*"), "")                if (album.isBlank() || album.equals("unknown", true)) album = parts[1]
+                if (artist.isBlank() || artist.equals("unknown", true)) artist = parts.first().replace(Regex("^\\[?\\d{1,3}\\]?\\s*"), "")
+                if (album.isBlank() || album.equals("unknown", true)) album = parts[1]
                 if (title.isBlank() || title == displayName.substringBeforeLast('.', displayName)) title = parts.last()
             } else if (parts.size == 2) {
                 if (artist.isBlank() || artist.equals("unknown", true)) artist = parts[0].replace(Regex("^\\[?\\d{1,3}\\]?\\s*"), "")
@@ -3191,7 +3196,8 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 // Wider album catalog fallback: search Deezer albums directly when
-                // Apple and MusicBrainz do not return a confident album match.                if (artwork.isBlank() && artist.isNotBlank() && album.isNotBlank()) {
+                // Apple and MusicBrainz do not return a confident album match.
+                if (artwork.isBlank() && artist.isNotBlank() && album.isNotBlank()) {
                     val queries = linkedSetOf("$artist $album", "$album $artist")
                     var best = -1
                     for (term in queries) {
@@ -3585,7 +3591,8 @@ class MainActivity : AppCompatActivity() {
                 addUpdateListener {
                     favoriteStarProgress = it.animatedValue as Float
                     favoriteStarButton.invalidate()
-                }                start()
+                }
+                start()
             }
         } else {
             favoriteStarProgress = target
