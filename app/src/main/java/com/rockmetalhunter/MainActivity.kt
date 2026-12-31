@@ -625,8 +625,11 @@ class MainActivity : AppCompatActivity() {
         }
         val previousButton = Button(this).apply {
             text = "⏮"; textSize = 21f; isAllCaps = false
+            gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER; includeFontPadding = false
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
             background = circleButtonBackground(0xFF1A3447.toInt()); setTextColor(0xFFD6F7FA.toInt()); minWidth = 0; minHeight = 0; setPadding(0, 0, 0, 0); stateListAnimator = null
             setOnClickListener {
+                animateTransportButton(this, false)
                 val p = controller
                 if (p?.currentMediaItem?.mediaId?.startsWith("radio:") == true) switchRadioStation(-1)
                 else p?.let { if (it.hasPreviousMediaItem()) it.seekToPreviousMediaItem() }
@@ -634,8 +637,11 @@ class MainActivity : AppCompatActivity() {
         }
         playPauseButton = Button(this).apply {
             text = "▶"; textSize = 27f; isAllCaps = false
+            gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER; includeFontPadding = false
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
             background = circleButtonBackground(0xFF4ACDD7.toInt()); setTextColor(0xFF06121D.toInt()); minWidth = 0; minHeight = 0; setPadding(0, 0, 0, 0); stateListAnimator = null; elevation = dp(8).toFloat()
             setOnClickListener {
+                animateTransportButton(this, true)
                 controller?.let { p ->
                     if (p.isPlaying) p.pause() else if (p.mediaItemCount > 0) p.play()
                 }
@@ -643,8 +649,11 @@ class MainActivity : AppCompatActivity() {
         }
         val nextButton = Button(this).apply {
             text = "⏭"; textSize = 21f; isAllCaps = false
-            background = circleButtonBackground(0xFF1A3447.toInt()); setTextColor(0xFFD6F7FA.toInt()); minWidth = 0; minHeight = 0; setPadding(0, 0, 0, 0)
+            gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER; includeFontPadding = false
+            typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
+            background = circleButtonBackground(0xFF1A3447.toInt()); setTextColor(0xFFD6F7FA.toInt()); minWidth = 0; minHeight = 0; setPadding(0, 0, 0, 0); stateListAnimator = null
             setOnClickListener {
+                animateTransportButton(this, false)
                 val p = controller
                 if (p?.currentMediaItem?.mediaId?.startsWith("radio:") == true) switchRadioStation(1)
                 else p?.let { if (it.hasNextMediaItem()) it.seekToNextMediaItem() }
@@ -975,6 +984,12 @@ class MainActivity : AppCompatActivity() {
                         }
                         override fun onIsPlayingChanged(isPlaying: Boolean) {
                             playPauseButton.text = if (isPlaying) "⏸" else "▶"
+                            playPauseButton.gravity = Gravity.CENTER
+                            playPauseButton.textAlignment = View.TEXT_ALIGNMENT_CENTER
+                            playPauseButton.includeFontPadding = false
+                            playPauseButton.animate().cancel()
+                            playPauseButton.scaleX = 1f
+                            playPauseButton.scaleY = 1f
                             if (::auroraVisualizer.isInitialized) auroraVisualizer.setPlaying(isPlaying)
                         }
                         override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) {
@@ -3752,6 +3767,25 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton("ЗАКРИТИ", null)
             .show()
+    }
+
+    private fun animateTransportButton(button: View, primary: Boolean) {
+        // A short tactile pulse; avoid perpetual animation to keep playback lightweight.
+        button.animate().cancel()
+        button.pivotX = button.width / 2f
+        button.pivotY = button.height / 2f
+        button.animate()
+            .scaleX(if (primary) 0.90f else 0.86f)
+            .scaleY(if (primary) 0.90f else 0.86f)
+            .rotation(if (primary) 0f else if (button.contentDescription == "Наступний трек") 7f else -7f)
+            .setDuration(85L)
+            .setInterpolator(android.view.animation.AccelerateDecelerateInterpolator())
+            .withEndAction {
+                button.animate().scaleX(1f).scaleY(1f).rotation(0f)
+                    .setDuration(190L)
+                    .setInterpolator(android.view.animation.OvershootInterpolator(1.35f))
+                    .start()
+            }.start()
     }
 
     private fun updatePlayerPulse(level: Float) {
