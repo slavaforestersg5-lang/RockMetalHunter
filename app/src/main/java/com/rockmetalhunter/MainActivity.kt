@@ -149,6 +149,8 @@ class MainActivity : AppCompatActivity() {
     private val favorites = LinkedHashMap<String, Track>()
     private val history = LinkedHashMap<String, Track>()
     private val localLibrary = LinkedHashMap<String, Track>()
+    // Local audio tags are refreshed lazily; never scan every file on the startup UI thread.
+    private var localLibraryMetadataRefreshStarted = false
     private val AUDIO_PICK_REQUEST = 4102
     private val STEM_SEPARATION_REQUEST = 4103
     private var resumePlaybackAfterStem = false
@@ -3292,28 +3294,50 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun loadLocalLibrary() {
+        // Restore the lightweight saved index only. MediaMetadataRetriever can be
+        // slow on large libraries and some cloud-backed document providers; doing
+        // this work in onCreate made the whole application appear frozen at launch.
+        // Embedded tags are refreshed in the background only when the user opens
+        // "Моя музика".
         try {
             val array = JSONArray(getSharedPreferences("rockmetal", MODE_PRIVATE).getString("local_library", "[]"))
             for (i in 0 until array.length()) {
                 val item = array.getJSONObject(i)
                 val saved = Track(item.getString("id"), item.getString("name"), item.getString("artist"), item.getString("preview"), item.optString("artwork", ""), item.optString("album", ""))
-                // Local audio tags are the source of truth. Older app versions could
-                // persist an unrelated search result as artwork; never trust a saved
-                // local-file artwork URL on restore. Re-read the embedded metadata and
-                // resolve a fresh, verified cover (or the exact artist photo fallback).
-                val track = if (saved.id.startsWith("local:")) {
-                    try {
-                        val fresh = readLocalTrack(Uri.parse(saved.preview), saved.name)
-                        fresh.copy(
-                            artwork = "",
-                            album = fresh.album.ifBlank { saved.album },
-                            artist = fresh.artist.ifBlank { saved.artist }
-                        )
-                    } catch (_: Exception) { saved.copy(artwork = "") }
-                } else saved
+                // Do not reuse potentially mismatched artwork saved by older versions.
+                val track = if (saved.id.startsWith("local:")) saved.copy(artwork = "") else saved
                 localLibrary[track.id] = track
             }
         } catch (_: Exception) { localLibrary.clear() }
+    }
+
+    private fun refreshLocalLibraryMetadataInBackground() {
+        if (localLibraryMetadataRefreshStarted || localLibrary.isEmpty()) return
+        localLibraryMetadataRefreshStarted = true
+        val snapshot = localLibrary.values.filter { it.id.startsWith("local:") }
+        if (snapshot.isEmpty()) return
+        Thread({
+            val refreshed = ArrayList<Track>(snapshot.size)
+            for (saved in snapshot) {
+                val fresh = try {
+                    val metadata = readLocalTrack(Uri.parse(saved.preview), saved.name)
+                    metadata.copy(
+                        artwork = "",
+                        album = metadata.album.ifBlank { saved.album },
+                        artist = metadata.artist.ifBlank { saved.artist }
+                    )
+                } catch (_: Exception) { saved.copy(artwork = "") }
+                refreshed.add(fresh)
+            }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                refreshed.forEach { localLibrary[it.id] = it }
+                saveLocalLibrary()
+                if (::status.isInitialized && status.text.toString().startsWith("Моя музика:")) {
+                    showLocalLibrary()
+                }
+            }
+        }, "local-library-metadata").start()
     }
 
     private fun saveLocalLibrary() {
@@ -3325,6 +3349,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showLocalLibrary() {
+        refreshLocalLibraryMetadataInBackground()
         // Invalidate pending searches before showing the phone library.
         contentRequestId++
         showingFavorites = false
