@@ -1025,9 +1025,11 @@ class MainActivity : AppCompatActivity() {
         pendingQueueIds.remove(mediaId)
         updatePlaybackTimeVisibility(player)
 
-        val title = item.mediaMetadata.title?.toString().orEmpty().ifBlank { "невідомий трек" }
-        val artist = item.mediaMetadata.artist?.toString().orEmpty()
+        val fallbackTitle = item.mediaMetadata.title?.toString().orEmpty().ifBlank { "невідомий трек" }
+        val fallbackArtist = item.mediaMetadata.artist?.toString().orEmpty()
         if (isRadioItem(item)) {
+            val title = fallbackTitle
+            val artist = fallbackArtist
             activeTrack = null
             nowPlaying.text = "РАДІО • $title"
             playerTrackTitle.text = title
@@ -1039,18 +1041,21 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
-        nowPlaying.text = "ЗАРАЗ ГРАЄ"
-        playerTrackTitle.text = title
-        playerArtist.text = artist
-        val track = playbackQueue.firstOrNull { it.id == mediaId }
+        val baseTrack = playbackQueue.firstOrNull { it.id == mediaId }
             ?: currentTracks.firstOrNull { it.id == mediaId }
             ?: localLibrary[mediaId]
             ?: favorites[mediaId]
             ?: history[mediaId]
-            ?: Track(mediaId, title, artist,
+            ?: Track(mediaId, fallbackTitle, fallbackArtist,
                 item.localConfiguration?.uri?.toString().orEmpty(),
                 item.mediaMetadata.artworkUri?.toString().orEmpty(),
                 item.mediaMetadata.albumTitle?.toString().orEmpty())
+        // Apply per-track edits before rendering. Manual metadata/artwork must win
+        // over stale queue copies and metadata supplied by the automatic catalog.
+        val track = withManualTrackEdits(baseTrack)
+        nowPlaying.text = "ЗАРАЗ ГРАЄ"
+        playerTrackTitle.text = track.name
+        playerArtist.text = track.artist
         activeTrack = track
         refreshFavoriteStar(animate = true)
         infoLyricsRow.visibility = View.VISIBLE
@@ -1062,9 +1067,13 @@ class MainActivity : AppCompatActivity() {
                 "lyrics" -> showLyricsPanel()
             }
         }
-        // Local files must resolve artwork from their own verified tags/catalog match.
-        // Never trust embedded/Media3 artworkUri for local tracks: it may belong to another artist.
-        if (track.id.startsWith("local:")) {
+        // A user-selected cover is authoritative for this stable track ID.
+        // Do not let local catalog lookup or Media3's automatic artwork replace it.
+        val manualArtwork = manualTrackEdits().optJSONObject(mediaId)?.optString("artwork").orEmpty()
+        if (manualArtwork.isNotBlank()) {
+            loadCover(manualArtwork)
+        } else if (track.id.startsWith("local:")) {
+            // Local files must resolve artwork from their own verified tags/catalog match.
             findLocalAlbumArtwork(track)
         } else {
             val artwork = item.mediaMetadata.artworkUri?.toString().orEmpty().ifBlank { track.artwork }
