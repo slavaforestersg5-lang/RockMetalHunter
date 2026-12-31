@@ -1873,13 +1873,15 @@ class MainActivity : AppCompatActivity() {
     private fun publishArtworkToMediaSession(imageUrl: String, artworkBytes: ByteArray) {
         val current = controller?.currentMediaItem ?: return
         val mediaId = current.mediaId
-        if (mediaId.isBlank() || imageUrl.isBlank() || artworkBytes.isEmpty()) return
-        // Send artwork to the service that owns the ExoPlayer/MediaSession.
-        // The service validates mediaId again before replacing metadata, preventing
-        // a late artwork response from being attached to the next track.
+        val mediaUri = current.localConfiguration?.uri?.toString().orEmpty()
+        if (mediaId.isBlank() || mediaUri.isBlank() || imageUrl.isBlank() || artworkBytes.isEmpty()) return
+        // Send artwork with both the queue item's ID and its audio URI. IDs can be
+        // reused by restored/duplicated queue entries; the URI is a second identity
+        // check that rejects a late cover result from the previous source.
         val intent = android.content.Intent(this, MusicService::class.java).apply {
             action = MusicService.ACTION_UPDATE_ARTWORK
             putExtra("media_id", mediaId)
+            putExtra("media_uri", mediaUri)
             putExtra("artwork_url", imageUrl)
             putExtra("artwork_bytes", artworkBytes)
         }
