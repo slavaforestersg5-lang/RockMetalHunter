@@ -3213,9 +3213,24 @@ class MainActivity : AppCompatActivity() {
                     if (best < 28) artwork = ""
                 }
 
-                // Do not substitute a generic artist portrait for album artwork.
-                // If no verified album cover matches the exact metadata, keep the
-                // player's standard placeholder rather than showing an unrelated image.
+                // Artist photo is an intentional fallback when no verified album
+                // cover exists. Accept it only when the normalized artist name is exact.
+                if (artwork.isBlank() && artist.isNotBlank()) {
+                    val q = URLEncoder.encode(artist, "UTF-8")
+                    val data = getJson("https://api.deezer.com/search/artist?q=$q&limit=30").optJSONArray("data") ?: JSONArray()
+                    val wantedArtist = clean(artist)
+                    for (i in 0 until data.length()) {
+                        val item = data.optJSONObject(i) ?: continue
+                        if (clean(item.optString("name", "")) != wantedArtist) continue
+                        val image = item.optString("picture_xl", "").ifBlank {
+                            item.optString("picture_big", "")
+                        }
+                        if (image.isNotBlank()) {
+                            artwork = image
+                            break
+                        }
+                    }
+                }
 
                 if (artwork.isNotBlank()) {
                     val result = artwork.replace("100x100bb", "600x600bb")
