@@ -3289,8 +3289,19 @@ class MainActivity : AppCompatActivity() {
             for (i in 0 until array.length()) {
                 val item = array.getJSONObject(i)
                 val saved = Track(item.getString("id"), item.getString("name"), item.getString("artist"), item.getString("preview"), item.optString("artwork", ""), item.optString("album", ""))
-                val track = if (saved.id.startsWith("local:") && (saved.artist == "Моя музика" || saved.artist.isBlank())) {
-                    try { readLocalTrack(Uri.parse(saved.preview), saved.name) } catch (_: Exception) { saved }
+                // Local audio tags are the source of truth. Older app versions could
+                // persist an unrelated search result as artwork; never trust a saved
+                // local-file artwork URL on restore. Re-read the embedded metadata and
+                // resolve a fresh, verified cover (or the exact artist photo fallback).
+                val track = if (saved.id.startsWith("local:")) {
+                    try {
+                        val fresh = readLocalTrack(Uri.parse(saved.preview), saved.name)
+                        fresh.copy(
+                            artwork = "",
+                            album = fresh.album.ifBlank { saved.album },
+                            artist = fresh.artist.ifBlank { saved.artist }
+                        )
+                    } catch (_: Exception) { saved.copy(artwork = "") }
                 } else saved
                 localLibrary[track.id] = track
             }
