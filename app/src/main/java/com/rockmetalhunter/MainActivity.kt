@@ -2887,6 +2887,10 @@ class MainActivity : AppCompatActivity() {
                 year = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_YEAR).orEmpty().take(4)
             } catch (_: Exception) {} finally { try { retriever.release() } catch (_: Exception) {} }
         }
+        val manualMetadata = manualTrackEdits().optJSONObject(track.id) ?: JSONObject()
+        album = manualMetadata.optString("album", album).trim().ifBlank { album }
+        year = manualMetadata.optString("year", year).trim().take(4).ifBlank { year }
+
         if (format.isBlank()) format = when {
             track.preview.contains(".mp3", true) -> "MP3"
             track.preview.contains(".m4a", true) || track.preview.contains(".aac", true) -> "AAC"
@@ -3066,15 +3070,19 @@ class MainActivity : AppCompatActivity() {
                 val finalYear = foundYear
                 runOnUiThread {
                     if (requestId == coverRequestId) {
-                        val albumText = finalAlbum.ifBlank { "альбом невідомий" }
-                        val yearText = finalYear.ifBlank { "рік невідомий" }
+                        val manual = manualTrackEdits().optJSONObject(track.id) ?: JSONObject()
+                        val displayAlbum = manual.optString("album", finalAlbum).trim().ifBlank { finalAlbum }
+                        val displayYear = manual.optString("year", finalYear).trim().take(4).ifBlank { finalYear }
+                        val albumText = displayAlbum.ifBlank { "альбом невідомий" }
+                        val yearText = displayYear.ifBlank { "рік невідомий" }
                         val info = listOf(format, bitrate).filter { it.isNotBlank() }.joinToString(" • ")
                         val tickerText = "${track.artist}  •  ${track.name}  •  Альбом: $albumText  •  $yearText  •  ${info.ifBlank { "якість невідома" }}"
                         if (audioInfoTicker.text.toString() != tickerText) audioInfoTicker.text = tickerText
                         if (!audioInfoTicker.isSelected) audioInfoTicker.isSelected = true
                     }
                     if (track.id.startsWith("local:") && finalAlbum.isNotBlank()) {
-                        localLibrary[track.id] = track.copy(album = finalAlbum)
+                        val manualAlbum = manualTrackEdits().optJSONObject(track.id)?.optString("album").orEmpty().trim()
+                        localLibrary[track.id] = track.copy(album = manualAlbum.ifBlank { finalAlbum })
                         saveLocalLibrary()
                     }
                 }
@@ -3379,7 +3387,8 @@ class MainActivity : AppCompatActivity() {
         return track.copy(
             name = edit.optString("title", track.name).ifBlank { track.name },
             artist = edit.optString("artist", track.artist).ifBlank { track.artist },
-            artwork = edit.optString("artwork", track.artwork).ifBlank { track.artwork }
+            artwork = edit.optString("artwork", track.artwork).ifBlank { track.artwork },
+            album = edit.optString("album", track.album).ifBlank { track.album }
         )
     }
 
@@ -3408,6 +3417,17 @@ class MainActivity : AppCompatActivity() {
             hint = "Назва пісні"
             setSingleLine(true)
             setText(saved.optString("title", track.name))
+        }
+        val albumInput = EditText(this).apply {
+            hint = "Назва альбому"
+            setSingleLine(true)
+            setText(saved.optString("album", track.album))
+        }
+        val yearInput = EditText(this).apply {
+            hint = "Рік випуску"
+            setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            setText(saved.optString("year", ""))
         }
         val coverStatus = TextView(this).apply {
             text = if (saved.optString("artwork", track.artwork).isNotBlank()) "Обкладинка вибрана" else "Обкладинку ще не вибрано"
@@ -3447,6 +3467,16 @@ class MainActivity : AppCompatActivity() {
                 setTextColor(0xFF83E9F2.toInt())
             })
             addView(titleInput)
+            addView(TextView(this@MainActivity).apply {
+                text = "Назва альбому"
+                setTextColor(0xFF83E9F2.toInt())
+            })
+            addView(albumInput)
+            addView(TextView(this@MainActivity).apply {
+                text = "Рік випуску"
+                setTextColor(0xFF83E9F2.toInt())
+            })
+            addView(yearInput)
             addView(coverButton)
             addView(coverStatus)
         }
@@ -3461,6 +3491,8 @@ class MainActivity : AppCompatActivity() {
                 val idValue = idInput.text.toString().trim()
                 val artistValue = artistInput.text.toString().trim()
                 val titleValue = titleInput.text.toString().trim()
+                val albumValue = albumInput.text.toString().trim()
+                val yearValue = yearInput.text.toString().trim()
                 if (idValue.isBlank() || artistValue.isBlank() || titleValue.isBlank()) {
                     Toast.makeText(this, "Заповни ID, гурт і назву пісні", Toast.LENGTH_SHORT).show()
                     return@setOnClickListener
@@ -3470,6 +3502,8 @@ class MainActivity : AppCompatActivity() {
                 edit.put("externalId", idValue)
                     .put("artist", artistValue)
                     .put("title", titleValue)
+                    .put("album", albumValue)
+                    .put("year", yearValue)
                 all.put(track.id, edit)
                 getSharedPreferences("rockmetal", MODE_PRIVATE).edit()
                     .putString("manual_track_edits", all.toString()).apply()
@@ -3499,6 +3533,7 @@ class MainActivity : AppCompatActivity() {
                 playerTrackTitle.text = updated.name
                 playerArtist.text = updated.artist
                 if (updated.artwork.isNotBlank()) loadCover(updated.artwork)
+                updateAudioInfo(updated)
                 refreshFavoriteStar(animate = false)
             }
             saveLocalLibrary()
