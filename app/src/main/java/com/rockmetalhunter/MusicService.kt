@@ -246,12 +246,15 @@ class MusicService : MediaSessionService() {
                     // MediaController command, which may not be permitted on all
                     // Android 11 controller configurations.
                     val requestedMediaId = intent.getStringExtra("media_id").orEmpty()
+                    val requestedMediaUri = intent.getStringExtra("media_uri").orEmpty()
                     val imageUrl = intent.getStringExtra("artwork_url").orEmpty()
                     val artworkBytes = intent.getByteArrayExtra("artwork_bytes")
                     val index = player.currentMediaItemIndex
                     val current = player.currentMediaItem
+                    val currentMediaUri = current?.localConfiguration?.uri?.toString().orEmpty()
                     if (!isClosing && current != null && index >= 0 &&
                         requestedMediaId.isNotBlank() && current.mediaId == requestedMediaId &&
+                        requestedMediaUri.isNotBlank() && currentMediaUri == requestedMediaUri &&
                         imageUrl.isNotBlank() && artworkBytes != null && artworkBytes.isNotEmpty()) {
                         // A UI artwork update is authoritative for this media item.
                         // Invalidate any slower URI download started by the transition
