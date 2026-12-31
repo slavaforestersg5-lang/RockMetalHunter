@@ -333,8 +333,6 @@ class PlayerSpectrumBorderDrawable : android.graphics.drawable.Drawable() {
         }
     }
 
-    private val resourcesDensity: Float?
-        get() = callback?.let { null } ?: 1f
 
     override fun setAlpha(alpha: Int) { paint.alpha = alpha; invalidateSelf() }
     override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) { paint.colorFilter = colorFilter; invalidateSelf() }
