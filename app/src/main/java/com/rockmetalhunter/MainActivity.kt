@@ -117,6 +117,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var timeLabel: TextView
     private lateinit var endTimeLabel: TextView
     private lateinit var auroraVisualizer: AuroraVisualizerView
+    private lateinit var playerSpectrumBorder: PlayerSpectrumBorderDrawable
     private val progressHandler = Handler(Looper.getMainLooper())
     private fun refreshAuroraVisualizer() {
         if (!::auroraVisualizer.isInitialized || isDestroyed) return
@@ -524,8 +525,17 @@ class MainActivity : AppCompatActivity() {
             setTextColor(0xFF9CB9CA.toInt())
             setPadding(0, 0, 0, dp(3))
         }
+        playerSpectrumBorder = PlayerSpectrumBorderDrawable().apply {
+            setThemeColors(skins[selectedSkin].accent, skins[selectedSkin].secondary)
+            setActive(false)
+        }
+        playerPanel.foreground = playerSpectrumBorder
         auroraVisualizer = AuroraVisualizerView(this).apply { setPlaying(false) }
-        auroraVisualizer.onBeatLevel = { level -> updatePlayerPulse(level) }
+        auroraVisualizer.onBeatLevel = { level ->
+            updatePlayerPulse(level)
+            playerSpectrumBorder.setActive(controller?.isPlaying == true)
+        }
+        auroraVisualizer.onWaveformLevels = { levels -> playerSpectrumBorder.setAudioLevels(levels) }
         playerPanel.addView(auroraVisualizer, LinearLayout.LayoutParams(-1, dp(58)).apply {
             leftMargin = dp(18); rightMargin = dp(18); topMargin = dp(2); bottomMargin = dp(2)
         })
@@ -3884,6 +3894,7 @@ class MainActivity : AppCompatActivity() {
         progressBar.progressTintList = android.content.res.ColorStateList.valueOf(skin.accent)
         progressBar.thumbTintList = android.content.res.ColorStateList.valueOf(skin.secondary)
         auroraVisualizer.setThemeColors(skin.accent, skin.secondary)
+        if (::playerSpectrumBorder.isInitialized) playerSpectrumBorder.setThemeColors(skin.accent, skin.secondary)
         styleSkinTree(mainPage, skin)
         styleSkinTree(resultsPage, skin)
         playPauseButton.background = circleButtonBackground(skin.accent)
