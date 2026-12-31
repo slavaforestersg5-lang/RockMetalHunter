@@ -3320,10 +3320,11 @@ class MainActivity : AppCompatActivity() {
             val refreshed = ArrayList<Track>(snapshot.size)
             for (saved in snapshot) {
                 val fresh = try {
-                    readLocalTrack(Uri.parse(saved.preview), saved.name).copy(
+                    val metadata = readLocalTrack(Uri.parse(saved.preview), saved.name)
+                    metadata.copy(
                         artwork = "",
-                        album = readLocalTrack(Uri.parse(saved.preview), saved.name).album.ifBlank { saved.album },
-                        artist = readLocalTrack(Uri.parse(saved.preview), saved.name).artist.ifBlank { saved.artist }
+                        album = metadata.album.ifBlank { saved.album },
+                        artist = metadata.artist.ifBlank { saved.artist }
                     )
                 } catch (_: Exception) { saved.copy(artwork = "") }
                 refreshed.add(fresh)
