@@ -180,7 +180,12 @@ class MusicService : MediaSessionService() {
                 }
             }
         }
-        return CacheBitmapLoader(uriFirstLoader)
+        // Do not wrap this loader in CacheBitmapLoader. That cache is keyed around
+        // artwork requests and can return a bitmap decoded for the previous item when
+        // Android 11 SystemUI rapidly requests metadata during a track transition.
+        // Each MediaMetadata instance already carries the authoritative artworkData
+        // for its item; decode it directly so the lock-screen never reuses a stale cover.
+        return uriFirstLoader
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
