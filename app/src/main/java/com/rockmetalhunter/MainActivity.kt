@@ -2189,7 +2189,24 @@ class MainActivity : AppCompatActivity() {
                     } else null
                 } else null
 
-                if (bitmap == null) {
+                if (bitmap == null && thumbnailUrl.startsWith("content://")) {
+                    val bytes = contentResolver.openInputStream(Uri.parse(thumbnailUrl))?.use { input ->
+                        val output = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(4096)
+                        var total = 0
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > 8 * 1024 * 1024) throw java.io.IOException("Artwork too large")
+                            output.write(buffer, 0, count)
+                        }
+                        output.toByteArray()
+                    }
+                    if (bytes != null) bitmap = decodeArtwork(bytes, 240)
+                }
+
+                if (bitmap == null && !thumbnailUrl.startsWith("content://")) {
                     connection = (URL(thumbnailUrl).openConnection() as HttpURLConnection).apply {
                         connectTimeout = 5000
                         readTimeout = 5000
