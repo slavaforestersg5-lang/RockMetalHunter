@@ -397,8 +397,7 @@ class MainActivity : AppCompatActivity() {
                 e2: android.view.MotionEvent,
                 distanceX: Float,
                 distanceY: Float
-            ): Boolean {
-                coverGestureVolumeRemainder += distanceY
+            ): Boolean {                coverGestureVolumeRemainder += distanceY
                 val stepSize = dp(22).toFloat().coerceAtLeast(1f)
                 val steps = (coverGestureVolumeRemainder / stepSize).toInt()
                 if (steps != 0) {
@@ -797,8 +796,7 @@ class MainActivity : AppCompatActivity() {
 
         val drawerWidth = resources.displayMetrics.widthPixels / 2
         val drawer = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(18), dp(12), dp(14))
+            orientation = LinearLayout.VERTICAL            setPadding(dp(14), dp(18), dp(12), dp(14))
             background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
                 intArrayOf(0xFF1B3044.toInt(), 0xFF090F1B.toInt())).apply {
                 setStroke(dp(1), 0xFF4A91A5.toInt())
@@ -1197,8 +1195,7 @@ class MainActivity : AppCompatActivity() {
                     append(info.albums.joinToString("\n").ifBlank { "Дискографію не знайдено." })
                     append("\n\nДжерела: MusicBrainz та українська Вікіпедія. Дані можуть бути неповними.")
                 }
-                artistInfoOriginal = text
-                extraInfoText.text = text
+                artistInfoOriginal = text                extraInfoText.text = text
             }
         }
     }
@@ -1597,8 +1594,7 @@ class MainActivity : AppCompatActivity() {
             val errors = ArrayList<String>()
             try { searchAudius(genre).forEach { tracks[it.id] = it } } catch (_: Exception) { errors.add("Audius") }
             try { searchJamendo(genre).forEach { tracks[it.id] = it } } catch (_: Exception) { errors.add("Jamendo") }
-            try { searchInternetArchive(genre).forEach { tracks[it.id] = it } } catch (_: Exception) { errors.add("Archive") }
-            val found = tracks.values.toList()
+            try { searchInternetArchive(genre).forEach { tracks[it.id] = it } } catch (_: Exception) { errors.add("Archive") }            val found = tracks.values.toList()
             runOnUiThread {
                 if (requestId != contentRequestId) return@runOnUiThread
                 currentTracks = found
@@ -1997,8 +1993,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(0xFFBDBDBD.toInt())
         }
         page.addView(fullTimes)
-        val fullSeek = SeekBar(this).apply {
-            max = 1000
+        val fullSeek = SeekBar(this).apply {            max = 1000
             progress = if (p.duration > 0) ((p.currentPosition.toDouble() / p.duration) * 1000).toInt().coerceIn(0, 1000) else 0
         }
         var seeking = false
@@ -2397,8 +2392,7 @@ class MainActivity : AppCompatActivity() {
             row.addView(number, LinearLayout.LayoutParams(-2, -2))
             row.addView(thumbnail)
             row.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(queueButton, LinearLayout.LayoutParams(dp(42), dp(48)).apply { leftMargin = dp(6) })
-            val params = LinearLayout.LayoutParams(-1, -2).apply {
+            row.addView(queueButton, LinearLayout.LayoutParams(dp(42), dp(48)).apply { leftMargin = dp(6) })            val params = LinearLayout.LayoutParams(-1, -2).apply {
                 bottomMargin = dp(9)
             }
             results.addView(row, params)
@@ -2797,8 +2791,7 @@ class MainActivity : AppCompatActivity() {
                 .replace(Regex("^\\[?\\d{1,3}\\]?\\s*[-_. ]*"), "")
             val parts = clean.split(Regex("\\s+-\\s+")).map { it.trim() }.filter { it.isNotBlank() }
             if (parts.size >= 3) {
-                if (artist.isBlank() || artist.equals("unknown", true)) artist = parts.first().replace(Regex("^\\[?\\d{1,3}\\]?\\s*"), "")
-                if (album.isBlank() || album.equals("unknown", true)) album = parts[1]
+                if (artist.isBlank() || artist.equals("unknown", true)) artist = parts.first().replace(Regex("^\\[?\\d{1,3}\\]?\\s*"), "")                if (album.isBlank() || album.equals("unknown", true)) album = parts[1]
                 if (title.isBlank() || title == displayName.substringBeforeLast('.', displayName)) title = parts.last()
             } else if (parts.size == 2) {
                 if (artist.isBlank() || artist.equals("unknown", true)) artist = parts[0].replace(Regex("^\\[?\\d{1,3}\\]?\\s*"), "")
@@ -3056,18 +3049,19 @@ class MainActivity : AppCompatActivity() {
                 fun score(a: String, t: String, al: String): Int {
                     val ca = clean(a); val ct = clean(t); val cal = clean(al)
                     val qa = clean(artist); val qt = clean(title); val qal = clean(album)
-                    if (qa.isNotBlank() && ca != qa && !ca.contains(qa) && !qa.contains(ca)) return -100
-                    var value = if (ca == qa && qa.isNotBlank()) 12 else 5
-                    if (qt.isNotBlank()) value += when {
-                        ct == qt -> 22
-                        ct.contains(qt) || qt.contains(ct) -> 9
-                        else -> -12
-                    }
-                    if (qal.isNotBlank()) value += when {
-                        cal == qal -> 24
-                        cal.contains(qal) || qal.contains(cal) -> 10
-                        else -> -3
-                    }
+
+                    // Artwork must belong to the exact artist. Substring matches such
+                    // as "Korn & Chat" for "Korn" are not valid artist matches.
+                    if (qa.isNotBlank() && ca != qa) return -100
+
+                    // When the track or album is known, require an exact normalized
+                    // metadata match. A shared word is not enough to identify artwork.
+                    if (qt.isNotBlank() && ct != qt) return -100
+                    if (qal.isNotBlank() && cal != qal) return -100
+
+                    var value = if (qa.isNotBlank()) 20 else 0
+                    if (qt.isNotBlank()) value += 30
+                    if (qal.isNotBlank()) value += 30
                     return value
                 }
 
@@ -3197,8 +3191,7 @@ class MainActivity : AppCompatActivity() {
                 }
 
                 // Wider album catalog fallback: search Deezer albums directly when
-                // Apple and MusicBrainz do not return a confident album match.
-                if (artwork.isBlank() && artist.isNotBlank() && album.isNotBlank()) {
+                // Apple and MusicBrainz do not return a confident album match.                if (artwork.isBlank() && artist.isNotBlank() && album.isNotBlank()) {
                     val queries = linkedSetOf("$artist $album", "$album $artist")
                     var best = -1
                     for (term in queries) {
@@ -3220,29 +3213,9 @@ class MainActivity : AppCompatActivity() {
                     if (best < 28) artwork = ""
                 }
 
-                // Final artist-photo fallback for tracks whose album artwork is absent.
-                // Require an exact normalized artist name to avoid showing another band.
-                if (artwork.isBlank() && artist.isNotBlank()) {
-                    val q = URLEncoder.encode(artist, "UTF-8")
-                    val data = getJson("https://api.deezer.com/search/artist?q=$q&limit=30").optJSONArray("data") ?: JSONArray()
-                    val wantedArtist = clean(artist)
-                    var best = -1
-                    for (i in 0 until data.length()) {
-                        val item = data.optJSONObject(i) ?: continue
-                        val candidateArtist = clean(item.optString("name", ""))
-                        if (candidateArtist != wantedArtist) continue
-                        val image = item.optString("picture_xl", "").ifBlank {
-                            item.optString("picture_big", "")
-                        }
-                        if (image.isNotBlank()) {
-                            val score = if (candidateArtist == wantedArtist) 100 else 0
-                            if (score > best) {
-                                best = score
-                                artwork = image
-                            }
-                        }
-                    }
-                }
+                // Do not substitute a generic artist portrait for album artwork.
+                // If no verified album cover matches the exact metadata, keep the
+                // player's standard placeholder rather than showing an unrelated image.
 
                 if (artwork.isNotBlank()) {
                     val result = artwork.replace("100x100bb", "600x600bb")
@@ -3597,8 +3570,7 @@ class MainActivity : AppCompatActivity() {
                 addUpdateListener {
                     favoriteStarProgress = it.animatedValue as Float
                     favoriteStarButton.invalidate()
-                }
-                start()
+                }                start()
             }
         } else {
             favoriteStarProgress = target
