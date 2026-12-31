@@ -276,8 +276,8 @@ class WinampBarsView(context: Context) : View(context) {
 }
 
 
-/** Thin audio-reactive segmented frame drawn over the player panel. */
-class PlayerSpectrumBorderDrawable : android.graphics.drawable.Drawable() {
+/** Small skulls around the player frame, pulsing to the captured music waveform. */
+class PlayerSpectrumBorderDrawable(private val density: Float = 1f) : android.graphics.drawable.Drawable() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
     private var levels = FloatArray(96) { 0.025f }
     private var primary = 0xFF83E9F2.toInt()
@@ -312,27 +312,75 @@ class PlayerSpectrumBorderDrawable : android.graphics.drawable.Drawable() {
         val w = b.width().toFloat()
         val h = b.height().toFloat()
         if (w <= 0f || h <= 0f) return
-        val density = (resourcesDensity ?: 1f)
-        val inset = 3.5f * density
-        val barWidth = 2.2f * density
-        val gap = 3.0f * density
-        val count = levels.size
-        for (i in 0 until count) {
-            val level = if (active) levels[i] else levels[i] * 0.18f
-            val length = (2.0f + level * 9.0f) * density
-            val color = if (i % 2 == 0) primary else secondary
-            paint.color = color
-            paint.alpha = (95 + level * 160).toInt().coerceIn(75, 255)
-            val fraction = i / (count - 1f)
-            val x = inset + fraction * (w - inset * 2f)
-            val y = inset + fraction * (h - inset * 2f)
-            canvas.drawRoundRect(x - barWidth / 2f, inset, x + barWidth / 2f, inset + length, barWidth, barWidth, paint)
-            canvas.drawRoundRect(x - barWidth / 2f, h - inset - length, x + barWidth / 2f, h - inset, barWidth, barWidth, paint)
-            canvas.drawRoundRect(inset, y - barWidth / 2f, inset + length, y + barWidth / 2f, barWidth, barWidth, paint)
-            canvas.drawRoundRect(w - inset - length, y - barWidth / 2f, w - inset, y + barWidth / 2f, barWidth, barWidth, paint)
+        val step = 27f * density
+        val skullSize = 13f * density
+        val inset = skullSize * 0.72f
+        val horizontalCount = (w / step).toInt().coerceAtLeast(2)
+        val verticalCount = (h / step).toInt().coerceAtLeast(2)
+        var index = 0
+
+        fun levelAt(): Float {
+            val value = levels[index % levels.size]
+            index++
+            return if (active) value else value * 0.12f
+        }
+
+        for (i in 0..horizontalCount) {
+            val x = inset + (w - inset * 2f) * i / horizontalCount
+            val topLevel = levelAt()
+            drawSkull(canvas, x, inset, skullSize, if (i % 2 == 0) primary else secondary, topLevel)
+            val bottomLevel = levelAt()
+            drawSkull(canvas, x, h - inset, skullSize, if (i % 2 == 0) secondary else primary, bottomLevel)
+        }
+        for (i in 1 until verticalCount) {
+            val y = inset + (h - inset * 2f) * i / verticalCount
+            val leftLevel = levelAt()
+            drawSkull(canvas, inset, y, skullSize, if (i % 2 == 0) primary else secondary, leftLevel)
+            val rightLevel = levelAt()
+            drawSkull(canvas, w - inset, y, skullSize, if (i % 2 == 0) secondary else primary, rightLevel)
         }
     }
 
+    private fun drawSkull(canvas: Canvas, cx: Float, cy: Float, baseSize: Float, color: Int, audioLevel: Float) {
+        val pulse = audioLevel.coerceIn(0f, 1f)
+        val scale = 0.78f + pulse * 0.42f
+        val size = baseSize * scale
+        val half = size * 0.5f
+        canvas.save()
+        canvas.translate(cx, cy)
+        paint.color = color
+        paint.alpha = (150 + pulse * 105).toInt().coerceIn(0, 255)
+        paint.setShadowLayer((1.5f + pulse * 3f) * density, 0f, 0f, color)
+
+        // Rounded cranium and short jaw form a recognizable compact skull silhouette.
+        canvas.drawRoundRect(-half * 0.78f, -half * 0.78f, half * 0.78f, half * 0.48f,
+            half * 0.42f, half * 0.42f, paint)
+        canvas.drawRoundRect(-half * 0.55f, half * 0.18f, half * 0.55f, half * 0.88f,
+            half * 0.13f, half * 0.13f, paint)
+        paint.clearShadowLayer()
+
+        // Dark eye sockets, nose and separated teeth make the skull readable at small sizes.
+        paint.color = 0xFF10131B.toInt()
+        paint.alpha = 235
+        canvas.drawOval(-half * 0.59f, -half * 0.28f, -half * 0.08f, half * 0.22f, paint)
+        canvas.drawOval(half * 0.08f, -half * 0.28f, half * 0.59f, half * 0.22f, paint)
+        val nose = Path().apply {
+            moveTo(0f, half * 0.18f)
+            lineTo(-half * 0.13f, half * 0.43f)
+            lineTo(half * 0.13f, half * 0.43f)
+            close()
+        }
+        canvas.drawPath(nose, paint)
+        paint.color = color
+        paint.alpha = 245
+        paint.strokeWidth = (0.9f * density).coerceAtLeast(0.7f)
+        paint.style = Paint.Style.STROKE
+        canvas.drawLine(-half * 0.35f, half * 0.55f, half * 0.35f, half * 0.55f, paint)
+        canvas.drawLine(-half * 0.16f, half * 0.53f, -half * 0.16f, half * 0.79f, paint)
+        canvas.drawLine(half * 0.16f, half * 0.53f, half * 0.16f, half * 0.79f, paint)
+        paint.style = Paint.Style.FILL
+        canvas.restore()
+    }
 
     override fun setAlpha(alpha: Int) { paint.alpha = alpha; invalidateSelf() }
     override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) { paint.colorFilter = colorFilter; invalidateSelf() }
