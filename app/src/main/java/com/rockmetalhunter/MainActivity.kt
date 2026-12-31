@@ -525,7 +525,7 @@ class MainActivity : AppCompatActivity() {
             setTextColor(0xFF9CB9CA.toInt())
             setPadding(0, 0, 0, dp(3))
         }
-        playerSpectrumBorder = PlayerSpectrumBorderDrawable().apply {
+        playerSpectrumBorder = PlayerSpectrumBorderDrawable(resources.displayMetrics.density).apply {
             setThemeColors(skins[selectedSkin].accent, skins[selectedSkin].secondary)
             setActive(false)
         }
