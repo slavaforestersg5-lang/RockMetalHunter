@@ -626,6 +626,7 @@ class MainActivity : AppCompatActivity() {
         val previousButton = Button(this).apply {
             text = "⏮"; textSize = 21f; isAllCaps = false
             gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER; includeFontPadding = false
+            contentDescription = "Попередній трек"
             typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
             background = circleButtonBackground(0xFF1A3447.toInt()); setTextColor(0xFFD6F7FA.toInt()); minWidth = 0; minHeight = 0; setPadding(0, 0, 0, 0); stateListAnimator = null
             setOnClickListener {
@@ -650,6 +651,7 @@ class MainActivity : AppCompatActivity() {
         val nextButton = Button(this).apply {
             text = "⏭"; textSize = 21f; isAllCaps = false
             gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER; includeFontPadding = false
+            contentDescription = "Наступний трек"
             typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
             background = circleButtonBackground(0xFF1A3447.toInt()); setTextColor(0xFFD6F7FA.toInt()); minWidth = 0; minHeight = 0; setPadding(0, 0, 0, 0); stateListAnimator = null
             setOnClickListener {
