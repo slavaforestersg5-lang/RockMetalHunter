@@ -169,11 +169,14 @@ class MusicService : MediaSessionService() {
                 source.loadBitmap(uri)
 
             override fun loadBitmapFromMetadata(metadata: MediaMetadata): ListenableFuture<Bitmap>? {
-                val artworkUri = metadata.artworkUri
-                return if (artworkUri != null) {
-                    source.loadBitmap(artworkUri)
+                // Prefer the bytes belonging to the current MediaItem. Android 11
+                // SystemUI can retain a previously decoded bitmap for a reused
+                // artwork URI; decoding artworkData avoids showing that stale cover.
+                val artworkData = metadata.artworkData
+                return if (artworkData != null && artworkData.isNotEmpty()) {
+                    source.decodeBitmap(artworkData)
                 } else {
-                    metadata.artworkData?.let { source.decodeBitmap(it) }
+                    metadata.artworkUri?.let { source.loadBitmap(it) }
                 }
             }
         }
