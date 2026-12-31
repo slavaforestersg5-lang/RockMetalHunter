@@ -153,6 +153,8 @@ class MainActivity : AppCompatActivity() {
     private var localLibraryMetadataRefreshStarted = false
     private val AUDIO_PICK_REQUEST = 4102
     private val STEM_SEPARATION_REQUEST = 4103
+    private val TRACK_ARTWORK_PICK_REQUEST = 4104
+    private var pendingArtworkTrackId: String = ""
     private var resumePlaybackAfterStem = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -1832,7 +1834,26 @@ class MainActivity : AppCompatActivity() {
                         inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
                     })
                 } else null
-                if (bitmap == null) {
+                if (bitmap == null && imageUrl.startsWith("content://")) {
+                    val bytes = contentResolver.openInputStream(Uri.parse(imageUrl))?.use { input ->
+                        val output = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(8192)
+                        var total = 0
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > 12 * 1024 * 1024) throw java.io.IOException("Artwork response too large")
+                            output.write(buffer, 0, count)
+                        }
+                        output.toByteArray()
+                    }
+                    if (bytes != null) {
+                        bitmap = decodeArtwork(bytes, 1200)
+                        try { cacheFile.writeBytes(bytes); trimArtworkCache() } catch (_: Exception) { }
+                    }
+                }
+                if (bitmap == null && !imageUrl.startsWith("content://")) {
                     connection = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
                         connectTimeout = 6000
                         readTimeout = 7000
@@ -2187,7 +2208,24 @@ class MainActivity : AppCompatActivity() {
                     } else null
                 } else null
 
-                if (bitmap == null) {
+                if (bitmap == null && thumbnailUrl.startsWith("content://")) {
+                    val bytes = contentResolver.openInputStream(Uri.parse(thumbnailUrl))?.use { input ->
+                        val output = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(4096)
+                        var total = 0
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > 8 * 1024 * 1024) throw java.io.IOException("Artwork too large")
+                            output.write(buffer, 0, count)
+                        }
+                        output.toByteArray()
+                    }
+                    if (bytes != null) bitmap = decodeArtwork(bytes, 240)
+                }
+
+                if (bitmap == null && !thumbnailUrl.startsWith("content://")) {
                     connection = (URL(thumbnailUrl).openConnection() as HttpURLConnection).apply {
                         connectTimeout = 5000
                         readTimeout = 5000
@@ -2232,7 +2270,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun renderTracks(tracks: List<Track>) {
         results.removeAllViews()
-        tracks.forEachIndexed { index, track ->
+        tracks.forEachIndexed { index, rawTrack ->
+            val track = withManualTrackEdits(rawTrack)
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -2399,7 +2438,19 @@ class MainActivity : AppCompatActivity() {
             row.addView(number, LinearLayout.LayoutParams(-2, -2))
             row.addView(thumbnail)
             row.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
+            val settingsButton = Button(this).apply {
+                text = "⚙"
+                textSize = 19f
+                isAllCaps = false
+                minWidth = dp(42)
+                minHeight = dp(48)
+                setPadding(0, 0, 0, 0)
+                background = roundedBackground(0xFF142638.toInt(), 0xFF4A91A5.toInt())
+                contentDescription = "Редагувати ID, виконавця, назву та обкладинку треку"
+                setOnClickListener { showTrackEditor(rawTrack) }
+            }
             row.addView(queueButton, LinearLayout.LayoutParams(dp(42), dp(48)).apply { leftMargin = dp(6) })
+            row.addView(settingsButton, LinearLayout.LayoutParams(dp(42), dp(48)).apply { leftMargin = dp(5) })
             val params = LinearLayout.LayoutParams(-1, -2).apply {
                 bottomMargin = dp(9)
             }
@@ -3260,6 +3311,21 @@ class MainActivity : AppCompatActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == TRACK_ARTWORK_PICK_REQUEST) {
+            if (resultCode == RESULT_OK) {
+                val uri = data?.data
+                if (uri != null && pendingArtworkTrackId.isNotBlank()) {
+                    try {
+                        val flags = (data.flags and android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        contentResolver.takePersistableUriPermission(uri, flags)
+                    } catch (_: Exception) { }
+                    saveManualTrackField(pendingArtworkTrackId, "artwork", uri.toString())
+                    refreshTrackListsAfterEdit(pendingArtworkTrackId)
+                    Toast.makeText(this, "Обкладинку збережено", Toast.LENGTH_SHORT).show()
+                }
+            }
+            return
+        }
         if (requestCode == STEM_SEPARATION_REQUEST) {
             if (resumePlaybackAfterStem) controller?.play()
             resumePlaybackAfterStem = false
@@ -3291,6 +3357,148 @@ class MainActivity : AppCompatActivity() {
         saveLocalLibrary()
         status.text = "Додано файлів: $added"
         showLocalLibrary()
+    }
+
+    private fun manualTrackEdits(): JSONObject {
+        return try {
+            JSONObject(getSharedPreferences("rockmetal", MODE_PRIVATE).getString("manual_track_edits", "{}").orEmpty())
+        } catch (_: Exception) { JSONObject() }
+    }
+
+    private fun withManualTrackEdits(track: Track): Track {
+        val edit = manualTrackEdits().optJSONObject(track.id) ?: return track
+        return track.copy(
+            name = edit.optString("title", track.name).ifBlank { track.name },
+            artist = edit.optString("artist", track.artist).ifBlank { track.artist },
+            artwork = edit.optString("artwork", track.artwork).ifBlank { track.artwork }
+        )
+    }
+
+    private fun saveManualTrackField(trackId: String, field: String, value: String) {
+        val all = manualTrackEdits()
+        val edit = all.optJSONObject(trackId) ?: JSONObject()
+        edit.put(field, value)
+        all.put(trackId, edit)
+        getSharedPreferences("rockmetal", MODE_PRIVATE).edit()
+            .putString("manual_track_edits", all.toString()).apply()
+    }
+
+    private fun showTrackEditor(track: Track) {
+        val saved = manualTrackEdits().optJSONObject(track.id) ?: JSONObject()
+        val idInput = EditText(this).apply {
+            hint = "ID треку"
+            setSingleLine(true)
+            setText(saved.optString("externalId", track.id))
+        }
+        val artistInput = EditText(this).apply {
+            hint = "Назва гурту / виконавця"
+            setSingleLine(true)
+            setText(saved.optString("artist", track.artist))
+        }
+        val titleInput = EditText(this).apply {
+            hint = "Назва пісні"
+            setSingleLine(true)
+            setText(saved.optString("title", track.name))
+        }
+        val coverStatus = TextView(this).apply {
+            text = if (saved.optString("artwork", track.artwork).isNotBlank()) "Обкладинка вибрана" else "Обкладинку ще не вибрано"
+            setTextColor(0xFF9CB9CA.toInt())
+            textSize = 12f
+            setPadding(0, dp(4), 0, dp(4))
+        }
+        val coverButton = Button(this).apply {
+            text = "ЗАВАНТАЖИТИ ОБКЛАДИНКУ З ТЕЛЕФОНА"
+            isAllCaps = false
+            setOnClickListener {
+                pendingArtworkTrackId = track.id
+                val intent = android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(android.content.Intent.CATEGORY_OPENABLE)
+                    type = "image/*"
+                    addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                }
+                try { startActivityForResult(intent, TRACK_ARTWORK_PICK_REQUEST) }
+                catch (_: Exception) { Toast.makeText(this@MainActivity, "Не вдалося відкрити галерею", Toast.LENGTH_SHORT).show() }
+            }
+        }
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(4))
+            addView(TextView(this@MainActivity).apply {
+                text = "ID треку"
+                setTextColor(0xFF83E9F2.toInt())
+            })
+            addView(idInput)
+            addView(TextView(this@MainActivity).apply {
+                text = "Гурт / виконавець"
+                setTextColor(0xFF83E9F2.toInt())
+            })
+            addView(artistInput)
+            addView(TextView(this@MainActivity).apply {
+                text = "Назва пісні"
+                setTextColor(0xFF83E9F2.toInt())
+            })
+            addView(titleInput)
+            addView(coverButton)
+            addView(coverStatus)
+        }
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Налаштування треку")
+            .setView(layout)
+            .setPositiveButton("ЗБЕРЕГТИ", null)
+            .setNegativeButton("СКАСУВАТИ", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val idValue = idInput.text.toString().trim()
+                val artistValue = artistInput.text.toString().trim()
+                val titleValue = titleInput.text.toString().trim()
+                if (idValue.isBlank() || artistValue.isBlank() || titleValue.isBlank()) {
+                    Toast.makeText(this, "Заповни ID, гурт і назву пісні", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val all = manualTrackEdits()
+                val edit = all.optJSONObject(track.id) ?: JSONObject()
+                edit.put("externalId", idValue)
+                    .put("artist", artistValue)
+                    .put("title", titleValue)
+                all.put(track.id, edit)
+                getSharedPreferences("rockmetal", MODE_PRIVATE).edit()
+                    .putString("manual_track_edits", all.toString()).apply()
+                refreshTrackListsAfterEdit(track.id)
+                dialog.dismiss()
+                Toast.makeText(this, "Дані треку збережено", Toast.LENGTH_SHORT).show()
+            }
+        }
+        dialog.show()
+    }
+
+    private fun refreshTrackListsAfterEdit(trackId: String) {
+        val updated = listOfNotNull(
+            localLibrary[trackId], favorites[trackId], history[trackId],
+            currentTracks.firstOrNull { it.id == trackId },
+            playbackQueue.firstOrNull { it.id == trackId },
+            activeTrack?.takeIf { it.id == trackId }
+        ).firstOrNull()?.let { withManualTrackEdits(it) }
+        if (updated != null) {
+            localLibrary[trackId]?.let { localLibrary[trackId] = updated }
+            favorites[trackId]?.let { favorites[trackId] = updated }
+            history[trackId]?.let { history[trackId] = updated }
+            currentTracks = currentTracks.map { if (it.id == trackId) updated else it }
+            playbackQueue = playbackQueue.map { if (it.id == trackId) updated else it }
+            if (activeTrack?.id == trackId) {
+                activeTrack = updated
+                playerTrackTitle.text = updated.name
+                playerArtist.text = updated.artist
+                if (updated.artwork.isNotBlank()) loadCover(updated.artwork)
+                refreshFavoriteStar(animate = false)
+            }
+            saveLocalLibrary()
+            saveFavorites()
+            saveHistory()
+        }
+        if (showingFavorites) renderFavorites()
+        else if (showingHistory) renderHistory()
+        else renderTracks(currentTracks.ifEmpty { localLibrary.values.toList() })
     }
 
     private fun loadLocalLibrary() {
