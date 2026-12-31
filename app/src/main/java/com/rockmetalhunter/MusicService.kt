@@ -96,12 +96,16 @@ class MusicService : MediaSessionService() {
 
 
     private fun loadArtworkForCurrentItem(mediaItem: MediaItem?) {
+        // Invalidate the previous track's pending artwork request on EVERY
+        // transition, including items that have no artwork URI yet. Otherwise a
+        // slow download for the previous song can finish after the transition and
+        // publish its cover to Android's lock screen / notification.
+        val requestId = artworkRequestId.incrementAndGet()
         val item = mediaItem ?: return
         val mediaId = item.mediaId
         val uri = item.mediaMetadata.artworkUri ?: return
         val imageUrl = uri.toString()
         if (mediaId.isBlank() || !(imageUrl.startsWith("https://") || imageUrl.startsWith("http://"))) return
-        val requestId = artworkRequestId.incrementAndGet()
         artworkExecutor.execute {
             var connection: HttpURLConnection? = null
             try {
