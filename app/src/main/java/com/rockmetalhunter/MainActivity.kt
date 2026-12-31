@@ -154,6 +154,8 @@ class MainActivity : AppCompatActivity() {
     private val AUDIO_PICK_REQUEST = 4102
     private val STEM_SEPARATION_REQUEST = 4103
     private val TRACK_ARTWORK_PICK_REQUEST = 4104
+    private val TRACK_MP3_WRITE_REQUEST = 4105
+    private var pendingMp3WriteTrackId: String = ""
     private var pendingArtworkTrackId: String = ""
     private var resumePlaybackAfterStem = false
 
@@ -3328,6 +3330,20 @@ class MainActivity : AppCompatActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == TRACK_MP3_WRITE_REQUEST) {
+            if (resultCode == RESULT_OK) {
+                val uri = data?.data
+                if (uri != null && pendingMp3WriteTrackId.isNotBlank()) {
+                    try {
+                        val flags = data.flags and (android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                            android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                        contentResolver.takePersistableUriPermission(uri, flags)
+                    } catch (_: Exception) { }
+                    writeMp3TagsAndArtwork(uri, pendingMp3WriteTrackId)
+                }
+            }
+            return
+        }
         if (requestCode == TRACK_ARTWORK_PICK_REQUEST) {
             if (resultCode == RESULT_OK) {
                 val uri = data?.data
@@ -3374,6 +3390,93 @@ class MainActivity : AppCompatActivity() {
         saveLocalLibrary()
         status.text = "Додано файлів: $added"
         showLocalLibrary()
+    }
+
+
+    private fun writeMp3TagsAndArtwork(audioUri: Uri, trackId: String) {
+        val edits = manualTrackEdits().optJSONObject(trackId) ?: run {
+            Toast.makeText(this, "Спочатку збережи дані треку", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val artworkRef = edits.optString("artwork", "")
+        if (artworkRef.isBlank()) {
+            Toast.makeText(this, "Спочатку вибери обкладинку в налаштуваннях треку", Toast.LENGTH_LONG).show()
+            return
+        }
+        Toast.makeText(this, "Записую обкладинку та теги в MP3…", Toast.LENGTH_SHORT).show()
+        Thread {
+            var originalFile: java.io.File? = null
+            var taggedFile: java.io.File? = null
+            try {
+                originalFile = java.io.File(cacheDir, "mp3-source-${System.nanoTime()}.mp3")
+                taggedFile = java.io.File(cacheDir, "mp3-tagged-${System.nanoTime()}.mp3")
+                contentResolver.openInputStream(audioUri)?.use { input ->
+                    java.io.FileOutputStream(originalFile).use { output -> input.copyTo(output) }
+                } ?: throw java.io.IOException("Не вдалося прочитати MP3")
+                if (originalFile.length() <= 0L || originalFile.length() > 250L * 1024L * 1024L) {
+                    throw java.io.IOException("Розмір MP3 має бути від 1 байта до 250 МБ")
+                }
+                val coverBytes = if (artworkRef.startsWith("content://")) {
+                    contentResolver.openInputStream(Uri.parse(artworkRef))?.use { it.readBytes() }
+                } else {
+                    val connection = (URL(artworkRef).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 8000
+                        readTimeout = 10000
+                        instanceFollowRedirects = true
+                    }
+                    try {
+                        connection.inputStream.use { input ->
+                            val out = java.io.ByteArrayOutputStream()
+                            val buffer = ByteArray(8192)
+                            var total = 0
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                total += count
+                                if (total > 12 * 1024 * 1024) throw java.io.IOException("Обкладинка завелика")
+                                out.write(buffer, 0, count)
+                            }
+                            out.toByteArray()
+                        }
+                    } finally { connection.disconnect() }
+                } ?: throw java.io.IOException("Не вдалося прочитати обкладинку")
+                if (coverBytes.isEmpty() || coverBytes.size > 12 * 1024 * 1024) {
+                    throw java.io.IOException("Некоректний розмір обкладинки")
+                }
+                val mime = when {
+                    coverBytes.size >= 3 && coverBytes[0] == 0xFF.toByte() && coverBytes[1] == 0xD8.toByte() -> "image/jpeg"
+                    coverBytes.size >= 8 && coverBytes[0] == 0x89.toByte() -> "image/png"
+                    else -> "image/jpeg"
+                }
+                val mp3 = com.mpatric.mp3agic.Mp3File(originalFile)
+                val tag = if (mp3.hasId3v2Tag()) mp3.id3v2Tag else com.mpatric.mp3agic.ID3v24Tag()
+                tag.setTitle(edits.optString("title", ""))
+                tag.setArtist(edits.optString("artist", ""))
+                tag.setAlbum(edits.optString("album", ""))
+                tag.setYear(edits.optString("year", ""))
+                tag.setAlbumImage(coverBytes, mime)
+                mp3.id3v2Tag = tag
+                mp3.save(taggedFile.absolutePath)
+                if (!taggedFile.exists() || taggedFile.length() <= 0L) {
+                    throw java.io.IOException("Не вдалося сформувати MP3 з тегами")
+                }
+                contentResolver.openOutputStream(audioUri, "wt")?.use { output ->
+                    taggedFile.inputStream().use { input -> input.copyTo(output) }
+                    output.flush()
+                } ?: throw java.io.IOException("Файловий провайдер не дозволяє запис")
+                runOnUiThread {
+                    refreshTrackListsAfterEdit(trackId)
+                    Toast.makeText(this, "Обкладинку, альбом і рік записано всередину MP3", Toast.LENGTH_LONG).show()
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    Toast.makeText(this, "Не вдалося записати MP3: ${e.message ?: "перевір доступ на запис"}", Toast.LENGTH_LONG).show()
+                }
+            } finally {
+                try { originalFile?.delete() } catch (_: Exception) { }
+                try { taggedFile?.delete() } catch (_: Exception) { }
+            }
+        }.start()
     }
 
     private fun manualTrackEdits(): JSONObject {
@@ -3449,6 +3552,10 @@ class MainActivity : AppCompatActivity() {
                 catch (_: Exception) { Toast.makeText(this@MainActivity, "Не вдалося відкрити галерею", Toast.LENGTH_SHORT).show() }
             }
         }
+        val writeMp3Button = Button(this).apply {
+            text = "ЗАПИСАТИ ОБКЛАДИНКУ ТА ТЕГИ В MP3"
+            isAllCaps = false
+        }
         val layout = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(8), dp(18), dp(4))
@@ -3479,6 +3586,7 @@ class MainActivity : AppCompatActivity() {
             addView(yearInput)
             addView(coverButton)
             addView(coverStatus)
+            addView(writeMp3Button)
         }
         val dialog = AlertDialog.Builder(this)
             .setTitle("Налаштування треку")
@@ -3487,6 +3595,37 @@ class MainActivity : AppCompatActivity() {
             .setNegativeButton("СКАСУВАТИ", null)
             .create()
         dialog.setOnShowListener {
+            writeMp3Button.setOnClickListener {
+                val idValue = idInput.text.toString().trim()
+                val artistValue = artistInput.text.toString().trim()
+                val titleValue = titleInput.text.toString().trim()
+                val albumValue = albumInput.text.toString().trim()
+                val yearValue = yearInput.text.toString().trim()
+                if (idValue.isBlank() || artistValue.isBlank() || titleValue.isBlank()) {
+                    Toast.makeText(this, "Заповни ID, гурт і назву пісні", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                val all = manualTrackEdits()
+                val edit = all.optJSONObject(track.id) ?: JSONObject()
+                edit.put("externalId", idValue).put("artist", artistValue)
+                    .put("title", titleValue).put("album", albumValue).put("year", yearValue)
+                all.put(track.id, edit)
+                getSharedPreferences("rockmetal", MODE_PRIVATE).edit()
+                    .putString("manual_track_edits", all.toString()).apply()
+                pendingMp3WriteTrackId = track.id
+                dialog.dismiss()
+                val intent = android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(android.content.Intent.CATEGORY_OPENABLE)
+                    type = "audio/mpeg"
+                    addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                        android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                }
+                try { startActivityForResult(intent, TRACK_MP3_WRITE_REQUEST) }
+                catch (_: Exception) {
+                    Toast.makeText(this, "Не вдалося відкрити MP3-файл", Toast.LENGTH_LONG).show()
+                }
+            }
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
                 val idValue = idInput.text.toString().trim()
                 val artistValue = artistInput.text.toString().trim()
