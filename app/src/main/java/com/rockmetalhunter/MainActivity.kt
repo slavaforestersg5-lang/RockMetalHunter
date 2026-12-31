@@ -1058,11 +1058,13 @@ class MainActivity : AppCompatActivity() {
                 "lyrics" -> showLyricsPanel()
             }
         }
-        val artwork = item.mediaMetadata.artworkUri?.toString().orEmpty().ifBlank { track.artwork }
-        when {
-            artwork.isNotBlank() -> loadCover(artwork)
-            track.id.startsWith("local:") -> findLocalAlbumArtwork(track)
-            else -> loadCover("")
+        // Local files must resolve artwork from their own verified tags/catalog match.
+        // Never trust embedded/Media3 artworkUri for local tracks: it may belong to another artist.
+        if (track.id.startsWith("local:")) {
+            findLocalAlbumArtwork(track)
+        } else {
+            val artwork = item.mediaMetadata.artworkUri?.toString().orEmpty().ifBlank { track.artwork }
+            if (artwork.isNotBlank()) loadCover(artwork) else loadCover("")
         }
     }
 
@@ -2303,8 +2305,8 @@ class MainActivity : AppCompatActivity() {
                         nowPlaying.text = "ЗАРАЗ ГРАЄ"
                         playerTrackTitle.text = track.name
                         playerArtist.text = track.artist
-                        if (track.artwork.isNotBlank()) loadCover(track.artwork)
-                        else if (track.id.startsWith("local:")) findLocalAlbumArtwork(track)
+                        if (track.id.startsWith("local:")) findLocalAlbumArtwork(track)
+                        else if (track.artwork.isNotBlank()) loadCover(track.artwork)
                         else loadCover("")
                         playPauseButton.text = "⏸"
                     } catch (e: Exception) {
@@ -3536,13 +3538,16 @@ class MainActivity : AppCompatActivity() {
             activeTrack = restoredTrack
             refreshFavoriteStar(animate = false)
             infoLyricsRow.visibility = View.VISIBLE
-            val restoredArtwork = restoredTrack.artwork.ifBlank {
-                p.currentMediaItem?.mediaMetadata?.artworkUri?.toString().orEmpty()
-            }
-            when {
-                restoredArtwork.isNotBlank() -> loadCover(restoredArtwork)
-                restoredTrack.id.startsWith("local:") -> findLocalAlbumArtwork(restoredTrack)
-                else -> findLocalAlbumArtwork(restoredTrack)
+            // Re-resolve local-file artwork after restoring the queue; do not reuse
+            // potentially mismatched artwork stored in the Media3 item or old track metadata.
+            if (restoredTrack.id.startsWith("local:")) {
+                findLocalAlbumArtwork(restoredTrack)
+            } else {
+                val restoredArtwork = restoredTrack.artwork.ifBlank {
+                    p.currentMediaItem?.mediaMetadata?.artworkUri?.toString().orEmpty()
+                }
+                if (restoredArtwork.isNotBlank()) loadCover(restoredArtwork)
+                else findLocalAlbumArtwork(restoredTrack)
             }
             Toast.makeText(this, "Відновлено останній трек і список відтворення. Натисни ▶ для продовження.", Toast.LENGTH_LONG).show()
         } catch (error: Exception) {
