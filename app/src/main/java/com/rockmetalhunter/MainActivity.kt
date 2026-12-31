@@ -1834,7 +1834,26 @@ class MainActivity : AppCompatActivity() {
                         inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
                     })
                 } else null
-                if (bitmap == null) {
+                if (bitmap == null && imageUrl.startsWith("content://")) {
+                    val bytes = contentResolver.openInputStream(Uri.parse(imageUrl))?.use { input ->
+                        val output = java.io.ByteArrayOutputStream()
+                        val buffer = ByteArray(8192)
+                        var total = 0
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            total += count
+                            if (total > 12 * 1024 * 1024) throw java.io.IOException("Artwork response too large")
+                            output.write(buffer, 0, count)
+                        }
+                        output.toByteArray()
+                    }
+                    if (bytes != null) {
+                        bitmap = decodeArtwork(bytes, 1200)
+                        try { cacheFile.writeBytes(bytes); trimArtworkCache() } catch (_: Exception) { }
+                    }
+                }
+                if (bitmap == null && !imageUrl.startsWith("content://")) {
                     connection = (URL(imageUrl).openConnection() as HttpURLConnection).apply {
                         connectTimeout = 6000
                         readTimeout = 7000
