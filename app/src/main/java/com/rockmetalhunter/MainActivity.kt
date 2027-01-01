@@ -2,6 +2,7 @@ package com.rockmetalhunter
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.media.AudioManager
 import android.content.pm.PackageManager
 import android.os.Bundle
@@ -847,6 +848,7 @@ class MainActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams(-1, dp(48)).apply { bottomMargin = dp(8) })
         addDrawerItem("♫  Еквалайзер") { showEqualizerDialog() }
         addDrawerItem("🎚  Розділення треків") { openStemSeparation() }
+        addDrawerItem("✂  Редактор треків") { openAudioTrackEditor() }
         addDrawerItem("◷  Таймер сну") { showSleepTimerDialog() }
         addDrawerItem("♫  Моя музика") { showLocalLibrary() }
         addDrawerItem("⚙  Оформлення плеєра") { showSkinPicker() }
@@ -2473,6 +2475,10 @@ class MainActivity : AppCompatActivity() {
             putExtra("band", band); putExtra("level", level); putExtra("preset", preset)
         }
         try { startService(intent) } catch (e: Exception) { status.text = "Помилка еквалайзера" }
+    }
+
+    private fun openAudioTrackEditor() {
+        startActivity(Intent(this, AudioTrackEditorActivity::class.java))
     }
 
     private fun openStemSeparation() {
