@@ -303,11 +303,6 @@ class StemSeparationActivity : AppCompatActivity() {
                     }
                     startButton?.isEnabled = true
                 }
-                    } catch (e: Exception) {
-                        status?.text = "Доріжки збережено, але мікшер не запустився: " + (e.message ?: "помилка")
-                    }
-                    startButton?.isEnabled = true
-                }
             } catch (e: Throwable) {
                 handler.post {
                     status?.text = "Помилка: " + (e.message ?: "не вдалося обробити файл")
