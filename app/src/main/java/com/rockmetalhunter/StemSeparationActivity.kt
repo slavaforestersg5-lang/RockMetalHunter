@@ -25,7 +25,7 @@ class StemSeparationActivity : AppCompatActivity() {
         private const val PICK_OUTPUT_TREE = 4106
         private const val MODEL_URL = "https://huggingface.co/adefossez/HTDemucs-6s/resolve/3c5ee475be622df764938de97e4281a7b07ffa58/5c90dfd2.safetensors"
         private const val MODEL_SHA = "d2a1745f0744721f6b8ca5bf469b67c651ea5ed1b52998cab033b2158609d411"
-        private const val SPECIALIST_MODEL_URL = "https://github.com/slavaforestersg5-lang/RockMetalHunter/releases/download/guitar-specialist-weights-v1/guitar_htdemucs_6s.safetensors"
+        private const val SPECIALIST_MODEL_URL = "https://media.githubusercontent.com/media/slavaforestersg5-lang/RockMetalHunter/model/guitar-specialist-weights-v1/models/guitar_htdemucs_6s.safetensors"
         private const val SPECIALIST_MODEL_SHA = "a73b4e34c177ffee23468af955fe309be0018e9215de5d7981225d337caa9953"
         private val STEMS = listOf("drums", "bass", "other", "vocals", "guitar", "piano")
         private val LABELS = listOf("Ударні", "Бас-гітара", "Інші інструменти", "Вокал", "Гітара", "Клавішні")
