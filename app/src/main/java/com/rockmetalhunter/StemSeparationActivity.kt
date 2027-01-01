@@ -25,6 +25,8 @@ class StemSeparationActivity : AppCompatActivity() {
         private const val PICK_OUTPUT_TREE = 4106
         private const val MODEL_URL = "https://huggingface.co/adefossez/HTDemucs-6s/resolve/3c5ee475be622df764938de97e4281a7b07ffa58/5c90dfd2.safetensors"
         private const val MODEL_SHA = "d2a1745f0744721f6b8ca5bf469b67c651ea5ed1b52998cab033b2158609d411"
+        private const val SPECIALIST_MODEL_URL = "https://github.com/slavaforestersg5-lang/RockMetalHunter/releases/download/guitar-specialist-weights-v1/guitar_htdemucs_6s.safetensors"
+        private const val SPECIALIST_MODEL_SHA = "11df2bf649dc18455aa6d89483876fecaee0e084bd57ada15608ca2358585869"
         private val STEMS = listOf("drums", "bass", "other", "vocals", "guitar", "piano")
         private val LABELS = listOf("Ударні", "Бас-гітара", "Інші інструменти", "Вокал", "Гітара", "Клавішні")
     }
@@ -127,7 +129,7 @@ class StemSeparationActivity : AppCompatActivity() {
         progressLabel = TextView(this).apply { text = "Очікування"; textSize = 11f; setTextColor(0xFF9CB9CA.toInt()) }
         root.addView(progressLabel)
         status = TextView(this).apply {
-            text = "Модель розміром близько 55 МБ завантажується один раз. Після цього обробка працює офлайн."
+            text = "Стандартна модель (~55 МБ) та окрема гітарна модель (~110 МБ) завантажуються один раз. Після цього обробка працює офлайн."
             textSize = 11f; setTextColor(0xFF83E9F2.toInt()); setPadding(0, dp(5), 0, dp(8))
         }
         root.addView(status)
@@ -158,7 +160,7 @@ class StemSeparationActivity : AppCompatActivity() {
             labelRow.addView(makeButton("▶ ОКРЕМО") { previewStem(index) },
                 LinearLayout.LayoutParams(dp(92), dp(34)).apply { rightMargin = dp(4) })
             if (index == 4) {
-                labelRow.addView(makeButton("▶ ВАРІАНТ B") { previewGuitarCandidate() },
+                labelRow.addView(makeButton("▶ СПЕЦ. МОДЕЛЬ") { previewGuitarCandidate() },
                     LinearLayout.LayoutParams(dp(104), dp(34)))
             }
             content.addView(labelRow)
@@ -271,7 +273,7 @@ class StemSeparationActivity : AppCompatActivity() {
             try {
                 val model = File(File(filesDir, "models"), "5c90dfd2.safetensors")
                 model.parentFile?.mkdirs()
-                if (!model.exists() || !verifyModel(model)) downloadModel(model) {
+                if (!model.exists() || !verifyModel(model)) downloadModel(model, MODEL_URL, MODEL_SHA, 50_000_000L) {
                     setProgress(0.02f + it * 0.18f, "Завантаження моделі: " + (it * 100).toInt() + "%")
                 }
                 setProgress(0.22f, "Завантаження нейромережі…")
@@ -291,25 +293,37 @@ class StemSeparationActivity : AppCompatActivity() {
                 NativeEngine.separate(prepared.absolutePath, output.absolutePath, STEMS.toSet(), 1, 0, true,
                     NativeEngine.ProgressListener { f, stage -> setProgress(0.63f + f * 0.16f, "Основне розділення: " + stage); true })
 
-                // Experimental A/B candidate: same supported 6-stem model, different
-                // input alignment. Preserve guitar.wav exactly; never average predictions.
-                var candidateMessage = "Тестовий варіант B не створено."
+                // Experimental A/B pass: preserve the stock guitar.wav as A,
+                // then run only the guitar stem through the specialist checkpoint.
+                var candidateMessage = "Спеціалізований варіант гітари B не створено."
+                val specialistModel = File(model.parentFile, "guitar_htdemucs_6s.safetensors")
                 try {
-                    val shiftSamples = 11_025 // 250 ms at 44.1 kHz
-                    val shiftedPrepared = File(cacheDir, "stem_prepared_shifted.f32")
-                    val candidateDir = File(cacheDir, "stem_candidate_" + System.currentTimeMillis())
+                    if (!verifyModel(specialistModel, SPECIALIST_MODEL_SHA, 100_000_000L)) {
+                        downloadModel(specialistModel, SPECIALIST_MODEL_URL, SPECIALIST_MODEL_SHA, 100_000_000L) {
+                            setProgress(0.80f + it * 0.04f, "Завантаження спеціалізованої моделі: " + (it * 100).toInt() + "%")
+                        }
+                    }
+                    setProgress(0.845f, "Заміна моделі для тесту гітари…")
+                    NativeEngine.loadModel(specialistModel.absolutePath)
+                    val candidateDir = File(cacheDir, "guitar_specialist_" + System.currentTimeMillis())
                     candidateDir.mkdirs()
-                    createShiftedPreparedInput(prepared, shiftedPrepared, shiftSamples)
-                    NativeEngine.separate(shiftedPrepared.absolutePath, candidateDir.absolutePath, setOf("guitar"), 1, 0, true,
-                        NativeEngine.ProgressListener { f, stage -> setProgress(0.80f + f * 0.17f, "Тестовий варіант гітари: " + stage); true })
+                    NativeEngine.separate(prepared.absolutePath, candidateDir.absolutePath, setOf("guitar"), 1, 0, true,
+                        NativeEngine.ProgressListener { f, stage -> setProgress(0.85f + f * 0.14f, "Спеціалізована гітара: " + stage); true })
                     val candidate = File(candidateDir, "guitar.wav")
-                    if (!candidate.isFile) throw IOException("Модель не створила тестову гітарну доріжку.")
-                    trimWavPrefix(candidate, File(output, "guitar_alt.wav"), shiftSamples)
-                    candidateMessage = "Створено тестовий варіант B з іншим часовим зміщенням."
+                    if (!candidate.isFile || candidate.length() <= 44L) throw IOException("Спеціалізована модель не створила гітарну доріжку.")
+                    candidate.copyTo(File(output, "guitar_alt.wav"), overwrite = true)
+                    candidateMessage = "Створено варіант B окремою гітарною HTDemucs 6s моделлю."
                     candidateDir.deleteRecursively()
-                    shiftedPrepared.delete()
                 } catch (candidateError: Exception) {
-                    candidateMessage = "Тестовий варіант B не створено: " + (candidateError.message ?: "помилка")
+                    candidateMessage = "Варіант B не створено: " + (candidateError.message ?: "помилка")
+                } finally {
+                    // Restore the stock model for all subsequent operations and as a safe fallback.
+                    try {
+                        NativeEngine.loadModel(model.absolutePath)
+                    } catch (restoreError: Exception) {
+                        candidateMessage += " Не вдалося відновити стандартну модель: " +
+                            (restoreError.message ?: "помилка")
+                    }
                 }
                 prepared.delete()
                 if (STEMS.any { !File(output, it + ".wav").exists() }) throw IOException("Створено не всі доріжки.")
@@ -324,7 +338,7 @@ class StemSeparationActivity : AppCompatActivity() {
                         setProgress(1f, "Готово • " + engineInfo)
                         status?.text = "Доріжки створені Demucs. " + candidateMessage +
                             "\nПіковий рівень / RMS / кліпінг основних WAV-доріжок:\n" + stemDiagnostics +
-                            "\n\nПорівняйте гітару A («ОКРЕМО») та B («ВАРІАНТ B»). Це два окремі результати моделі; вони не змішуються."
+                            "\n\nПорівняйте гітару A («ОКРЕМО») зі стандартної моделі та B («СПЕЦ. МОДЕЛЬ») з окремої guitar-specialist HTDemucs 6s. Результати не змішуються."
                     } catch (e: Exception) {
                         status?.text = "Доріжки збережено, але мікшер не запустився: " + (e.message ?: "помилка")
                     }
@@ -889,22 +903,29 @@ class StemSeparationActivity : AppCompatActivity() {
         }
     }
 
-    private fun verifyModel(file: File): Boolean {
-        if (!file.exists() || file.length() < 50_000_000L) return false
+    private fun verifyModel(file: File, expectedSha: String, minimumBytes: Long): Boolean {
+        if (!file.exists() || file.length() < minimumBytes) return false
         val md = MessageDigest.getInstance("SHA-256")
         file.inputStream().buffered().use { input ->
             val b = ByteArray(65536)
             while (true) { val n = input.read(b); if (n < 0) break; md.update(b, 0, n) }
         }
-        return md.digest().joinToString("") { "%02x".format(it) } == MODEL_SHA
+        return md.digest().joinToString("") { "%02x".format(it) } == expectedSha
     }
-    private fun downloadModel(file: File, onProgress: (Float) -> Unit) {
+    private fun downloadModel(
+        file: File,
+        url: String,
+        expectedSha: String,
+        minimumBytes: Long,
+        onProgress: (Float) -> Unit,
+    ) {
         val temp = File(file.parentFile, file.name + ".part")
-        val conn = URL(MODEL_URL).openConnection() as HttpURLConnection
-        conn.connectTimeout = 20000; conn.readTimeout = 30000; conn.instanceFollowRedirects = true
+        val conn = URL(url).openConnection() as HttpURLConnection
+        conn.connectTimeout = 20000; conn.readTimeout = 60000; conn.instanceFollowRedirects = true
         try {
             conn.connect()
-            val total = conn.contentLengthLong.takeIf { it > 0 } ?: 55_000_000L
+            if (conn.responseCode !in 200..299) throw IOException("Сервер моделі відповів кодом ${conn.responseCode}.")
+            val total = conn.contentLengthLong.takeIf { it > 0 } ?: minimumBytes
             val md = MessageDigest.getInstance("SHA-256")
             var received = 0L
             BufferedInputStream(conn.inputStream).use { input ->
@@ -918,9 +939,14 @@ class StemSeparationActivity : AppCompatActivity() {
                     output.fd.sync()
                 }
             }
-            if (md.digest().joinToString("") { "%02x".format(it) } != MODEL_SHA) throw IOException("Перевірку моделі не пройдено.")
+            if (received < minimumBytes) throw IOException("Файл моделі неповний.")
+            if (md.digest().joinToString("") { "%02x".format(it) } != expectedSha)
+                throw IOException("Перевірку SHA-256 моделі не пройдено.")
             if (file.exists()) file.delete()
             if (!temp.renameTo(file)) throw IOException("Не вдалося зберегти модель.")
+        } catch (e: Exception) {
+            temp.delete()
+            throw e
         } finally { conn.disconnect() }
     }
 
@@ -1147,7 +1173,7 @@ class StemSeparationActivity : AppCompatActivity() {
             player.setDataSource(candidate.absolutePath)
             player.setOnPreparedListener {
                 it.start()
-                status?.text = "Прослуховується гітара B — тестове часове зміщення."
+                status?.text = "Прослуховується гітара B — окрема спеціалізована HTDemucs 6s модель."
             }
             player.setOnCompletionListener {
                 try { it.release() } catch (_: Exception) { }
