@@ -9,10 +9,10 @@ and separation flow.
 
 The Android native engine reads Demucs `.safetensors` weights. The specialist
 model is distributed as a PyTorch checkpoint containing
-`checkpoint["model_state_dict"]`. The model author's loading example wraps
-each bare state-dict key with `models.0.` before loading it into Demucs'
-six-source BagOfModels architecture. This converter performs that same key
-mapping and writes a safetensors file.
+`checkpoint["model_state_dict"]`. The converter preserves the bare state-dict
+tensor names because they match the native HTDemucs 6s safetensors layout.
+The `models.0.` prefix belongs to the runtime BagOfModels wrapper and must
+**not** be added to the exported native safetensors file.
 
 ## Requirements
 
