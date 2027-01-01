@@ -964,6 +964,7 @@ class StemSeparationActivity : AppCompatActivity() {
 
     private fun createPlayers(directory: File) {
         releasePlayers()
+        soloPreviewIndex = null
         val files = STEMS.map { File(directory, "$it.wav") }
         mixer = StemPcmMixer(files).also { m ->
             levels.forEachIndexed { index, value -> m.setVolume(index, value) }
@@ -973,6 +974,7 @@ class StemSeparationActivity : AppCompatActivity() {
         handler.removeCallbacks(ticker); handler.post(ticker)
     }
     private fun setMode(source: Int) {
+        soloPreviewIndex = null
         for (i in levels.indices) {
             levels[i] = if (i == source) 100 else 0
             bars[i].progress = levels[i]
@@ -981,6 +983,7 @@ class StemSeparationActivity : AppCompatActivity() {
         pausePlayers()
     }
     private fun setInstrumental() {
+        soloPreviewIndex = null
         for (i in levels.indices) {
             levels[i] = if (i == 3) 0 else 100
             bars[i].progress = levels[i]
