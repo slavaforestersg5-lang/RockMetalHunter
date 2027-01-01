@@ -33,6 +33,7 @@ class StemSeparationActivity : AppCompatActivity() {
     private val bars = ArrayList<SeekBar>()
     private var mixer: StemPcmMixer? = null
     private val levels = IntArray(6) { 100 }
+    private var soloPreviewIndex: Int? = null
     private var sourceUri: Uri? = null
     private var nativeEngineTouched = false
     private var sourceName = "Аудіофайл"
@@ -143,21 +144,36 @@ class StemSeparationActivity : AppCompatActivity() {
         content.addView(modes2)
         content.addView(section("ГУЧНІСТЬ ДОРІЖОК"))
         LABELS.forEachIndexed { index, labelText ->
-            val label = TextView(this).apply { text = labelText + ": 100%"; textSize = 12f; setTextColor(0xFFEAF7FF.toInt()) }
+            val labelRow = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+            }
+            val label = TextView(this).apply {
+                text = labelText + ": 100%"
+                textSize = 12f
+                setTextColor(0xFFEAF7FF.toInt())
+            }
+            labelRow.addView(label, LinearLayout.LayoutParams(0, dp(38), 1f))
+            labelRow.addView(makeButton("▶ ОКРЕМО") { previewStem(index) },
+                LinearLayout.LayoutParams(dp(112), dp(34)))
+            content.addView(labelRow)
             val bar = SeekBar(this).apply {
                 max = 100; progress = 100
                 progressTintList = android.content.res.ColorStateList.valueOf(0xFF20D5E8.toInt())
                 setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                     override fun onProgressChanged(s: SeekBar?, value: Int, fromUser: Boolean) {
-                        levels[index] = value; label.text = labelText + ": " + value + "%"
-                        mixer?.setVolume(index, value)
+                        levels[index] = value
+                        label.text = labelText + ": " + value + "%"
+                        val solo = soloPreviewIndex
+                        if (solo == null) mixer?.setVolume(index, value)
+                        else if (solo == index) mixer?.setVolume(index, value)
                     }
                     override fun onStartTrackingTouch(s: SeekBar?) = Unit
                     override fun onStopTrackingTouch(s: SeekBar?) = Unit
                 })
             }
             bars.add(bar)
-            content.addView(label); content.addView(bar)
+            content.addView(bar)
         }
         content.addView(section("ПРОСЛУХОВУВАННЯ МІКШУ"))
         playButton = makeButton("▶  СЛУХАТИ") { togglePlayback() }.apply { isEnabled = false }
@@ -948,6 +964,7 @@ class StemSeparationActivity : AppCompatActivity() {
 
     private fun createPlayers(directory: File) {
         releasePlayers()
+        soloPreviewIndex = null
         val files = STEMS.map { File(directory, "$it.wav") }
         mixer = StemPcmMixer(files).also { m ->
             levels.forEachIndexed { index, value -> m.setVolume(index, value) }
@@ -957,6 +974,7 @@ class StemSeparationActivity : AppCompatActivity() {
         handler.removeCallbacks(ticker); handler.post(ticker)
     }
     private fun setMode(source: Int) {
+        soloPreviewIndex = null
         for (i in levels.indices) {
             levels[i] = if (i == source) 100 else 0
             bars[i].progress = levels[i]
@@ -965,6 +983,7 @@ class StemSeparationActivity : AppCompatActivity() {
         pausePlayers()
     }
     private fun setInstrumental() {
+        soloPreviewIndex = null
         for (i in levels.indices) {
             levels[i] = if (i == 3) 0 else 100
             bars[i].progress = levels[i]
@@ -972,14 +991,36 @@ class StemSeparationActivity : AppCompatActivity() {
         }
         pausePlayers()
     }
+    private fun previewStem(index: Int) {
+        val m = mixer ?: run {
+            Toast.makeText(this, "Спочатку розділіть пісню.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        pausePlayers()
+        soloPreviewIndex = index
+        for (i in levels.indices) m.setVolume(i, if (i == index) levels[i] else 0)
+        m.play()
+        playButton?.text = "Ⅱ  ПАУЗА • " + LABELS[index].uppercase()
+        status?.text = "Окремо відтворюється доріжка «${LABELS[index]}». Інші доріжки тимчасово вимкнені."
+    }
+
     private fun togglePlayback() {
         val m = mixer ?: return
-        if (m.isPlaying) pausePlayers() else {
+        if (m.isPlaying) {
+            pausePlayers()
+        } else {
+            // The main playback button always returns to the complete user-configured mix.
+            soloPreviewIndex = null
+            levels.forEachIndexed { index, value -> m.setVolume(index, value) }
             m.play()
-            playButton?.text = "Ⅱ  ПАУЗА"
+            playButton?.text = "Ⅱ  ПАУЗА • МІКШ"
+            status?.text = "Відтворюється спільний мікш усіх доріжок."
         }
     }
-    private fun pausePlayers() { mixer?.pause(); playButton?.text = "▶  СЛУХАТИ" }
+    private fun pausePlayers() {
+        mixer?.pause()
+        playButton?.text = "▶  СЛУХАТИ МІКШ"
+    }
     private fun releasePlayers() {
         try { mixer?.close() } catch (_: Exception) { }
         mixer = null
