@@ -286,26 +286,10 @@ class StemSeparationActivity : AppCompatActivity() {
                 NativeEngine.separate(prepared.absolutePath, output.absolutePath, STEMS.toSet(), 1, 0, true,
                     NativeEngine.ProgressListener { f, stage -> setProgress(0.63f + f * 0.18f, "Розділення доріжок: " + stage); true })
 
-                // Guitar-only second inference with a different input alignment.
-                // Removing the known leading silence aligns it with pass one;
-                // averaging the two predictions reduces transient masking artifacts.
-                val guitarShiftSamples = 11025 // 250 ms at the engine's 44.1 kHz rate
-                val shiftedPrepared = File(cacheDir, "stem_prepared_guitar_shift.f32")
-                val guitarPass = File(output, "guitar_ensemble_pass")
-                guitarPass.mkdirs()
-                try {
-                    createShiftedPreparedInput(prepared, shiftedPrepared, guitarShiftSamples)
-                    NativeEngine.separate(shiftedPrepared.absolutePath, guitarPass.absolutePath, setOf("guitar"), 1, 0, true,
-                        NativeEngine.ProgressListener { f, stage -> setProgress(0.81f + f * 0.17f, "Покращення гітари: " + stage); true })
-                    blendAlignedGuitarPasses(
-                        File(output, "guitar.wav"),
-                        File(guitarPass, "guitar.wav"),
-                        guitarShiftSamples
-                    )
-                } finally {
-                    shiftedPrepared.delete()
-                    guitarPass.deleteRecursively()
-                }
+                // Keep the guitar stem from the original six-stem inference.
+                // A second offset inference followed by sample-wise averaging can
+                // create phase cancellation/comb filtering, heard as level dips and
+                // a changed guitar tone around vocal passages. Do not blend predictions.
                 prepared.delete()
                 if (STEMS.any { !File(output, it + ".wav").exists() }) throw IOException("Створено не всі доріжки.")
                 val stemDiagnostics = try {
