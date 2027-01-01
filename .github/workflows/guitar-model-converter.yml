@@ -84,6 +84,8 @@ jobs:
         run: |
           cmake -S demucs-engine -B demucs-engine/build -DCMAKE_BUILD_TYPE=Release -DSDENGINE_TOOLS=ON
           cmake --build demucs-engine/build -j2
+      - name: Install native validation Python dependency
+        run: python -m pip install numpy
       - name: Run specialist model through native loader and guitar output
         env:
           SD_NO_GPU: "1"
