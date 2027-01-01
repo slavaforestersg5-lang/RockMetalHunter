@@ -28,8 +28,12 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
     private val channels: Int
     private val totalFrames: Long
     private val chunkFrames = 512
-    // Fixed headroom prevents per-sample gain pumping when separated stems overlap.
+    // Keep the existing -6 dB mix headroom, then use a short look-ahead limiter
+    // to catch correlated peaks without hard clipping the waveform.
     private val mixHeadroom = 0.5f
+    private val limiterCeiling = 0.96f
+    private val limiterLookAheadFrames = (sampleRate * 5L / 1000L).toInt().coerceAtLeast(1)
+    private val limiterReleaseSeconds = 0.08f
     private val audioTrack: AudioTrack
     private var worker: Thread? = null
     @Volatile private var playing = false
@@ -127,8 +131,12 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
     }
 
     private fun mixLoop() {
-        val input = Array(6) { ByteArray(chunkFrames * channels * 2) }
+        val input = Array(6) { ByteArray((chunkFrames + limiterLookAheadFrames) * channels * 2) }
         val output = ShortArray(chunkFrames * channels)
+        var limiterGain = 1f
+        val releaseCoefficient = (1.0 - kotlin.math.exp(
+            -1.0 / (sampleRate.toDouble() * limiterReleaseSeconds)
+        )).toFloat()
         try {
             while (!released) {
                 val shouldContinue = synchronized(lock) {
@@ -170,18 +178,44 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
                     }
                     continue
                 }
-                val byteCount = count * channels * 2
+                val lookAheadReadFrames = min(
+                    limiterLookAheadFrames.toLong(),
+                    totalFrames - frame - count
+                ).toInt()
+                val readFrames = count + lookAheadReadFrames
+                val byteCount = readFrames * channels * 2
                 for (i in wavs.indices) wavs[i].file.readFully(input[i], 0, byteCount)
                 val levels = synchronized(lock) { volumes.copyOf() }
                 val sampleCount = count * channels
-                // Stereo-linked peak limiting avoids changing the left/right balance.
-                // A fast attack catches peaks; a smooth 80 ms release avoids audible pumping.
+
+                // Calculate a stereo-linked peak over the next 5 ms. The gain reduction
+                // therefore starts before a transient reaches the output, avoiding the
+                // abrupt sample clipping that previously distorted dense passages.
                 for (frameIndex in 0 until count) {
+                    var lookAheadPeak = 0f
+                    val windowEnd = min(readFrames, frameIndex + limiterLookAheadFrames + 1)
+                    for (peakFrame in frameIndex until windowEnd) {
+                        var peakLeft = 0f
+                        var peakRight = 0f
+                        val peakOffset = peakFrame * channels * 2
+                        for (stem in 0 until 6) {
+                            val byteOffset = peakOffset
+                            val leftSample = ((input[stem][byteOffset].toInt() and 0xff) or
+                                (input[stem][byteOffset + 1].toInt() shl 8)).toShort().toInt()
+                            val rightSample = ((input[stem][byteOffset + 2].toInt() and 0xff) or
+                                (input[stem][byteOffset + 3].toInt() shl 8)).toShort().toInt()
+                            peakLeft += leftSample * (1f / 32768f) * levels[stem]
+                            peakRight += rightSample * (1f / 32768f) * levels[stem]
+                        }
+                        lookAheadPeak = max(lookAheadPeak,
+                            max(kotlin.math.abs(peakLeft), kotlin.math.abs(peakRight)) * mixHeadroom)
+                    }
+
+                    val sampleOffset = frameIndex * channels
                     var left = 0f
                     var right = 0f
-                    val sampleOffset = frameIndex * channels
+                    val byteOffset = sampleOffset * 2
                     for (stem in 0 until 6) {
-                        val byteOffset = sampleOffset * 2
                         val leftSample = ((input[stem][byteOffset].toInt() and 0xff) or
                             (input[stem][byteOffset + 1].toInt() shl 8)).toShort().toInt()
                         val rightSample = ((input[stem][byteOffset + 2].toInt() and 0xff) or
@@ -189,14 +223,28 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
                         left += leftSample * (1f / 32768f) * levels[stem]
                         right += rightSample * (1f / 32768f) * levels[stem]
                     }
-                    // Do not dynamically reduce and restore gain per sample: that causes
-                    // audible pumping ("sound fades in and out") in a full-stem mix.
-                    // A fixed -6 dB headroom keeps the mix level stable; clamp is only a
-                    // final safety net for unusually correlated/overloaded stem material.
-                    val outLeft = (left * mixHeadroom).coerceIn(-1f, 0.9999695f)
-                    val outRight = (right * mixHeadroom).coerceIn(-1f, 0.9999695f)
+
+                    val targetGain = if (lookAheadPeak > limiterCeiling)
+                        limiterCeiling / lookAheadPeak else 1f
+                    limiterGain = if (targetGain < limiterGain) {
+                        targetGain
+                    } else {
+                        limiterGain + (1f - limiterGain) * releaseCoefficient
+                    }
+
+                    // One shared gain preserves stereo image. The final clamp is only
+                    // a numerical safety net; normal peak control is handled smoothly above.
+                    val outLeft = (left * mixHeadroom * limiterGain).coerceIn(-1f, 0.9999695f)
+                    val outRight = (right * mixHeadroom * limiterGain).coerceIn(-1f, 0.9999695f)
                     output[sampleOffset] = (outLeft * 32768f).toInt().toShort()
                     output[sampleOffset + 1] = (outRight * 32768f).toInt().toShort()
+                }
+
+                // Look-ahead bytes were read only for peak detection. Rewind that tail so
+                // the next block starts at the first frame that has not been output yet.
+                if (lookAheadReadFrames > 0) {
+                    val rewindBytes = lookAheadReadFrames.toLong() * channels * 2L
+                    wavs.forEach { it.file.seek(it.file.filePointer - rewindBytes) }
                 }
                 var written = 0
                 // Blocking writes finish the current short PCM block instead of dropping
