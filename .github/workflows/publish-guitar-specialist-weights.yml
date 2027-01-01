@@ -17,6 +17,10 @@ jobs:
            github.event.workflow_run.head_branch == 'experiment/guitar-specialist-native-integration-2027-01-01') }}
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository for GitHub release tooling
+        uses: actions/checkout@v4
+        with:
+          ref: main
       - name: Download validated model artifact
         uses: actions/download-artifact@v4
         with:
@@ -31,6 +35,7 @@ jobs:
           SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
+          git fetch origin "$SOURCE_SHA"
           test -s weights/guitar_htdemucs_6s.safetensors
           TAG="guitar-specialist-weights-v1"
           if gh release view "$TAG" >/dev/null 2>&1; then
