@@ -32,6 +32,7 @@ class StemSeparationActivity : AppCompatActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private val bars = ArrayList<SeekBar>()
     private var mixer: StemPcmMixer? = null
+    private var guitarCandidatePlayer: MediaPlayer? = null
     private val levels = IntArray(6) { 100 }
     private var soloPreviewIndex: Int? = null
     private var sourceUri: Uri? = null
@@ -155,7 +156,11 @@ class StemSeparationActivity : AppCompatActivity() {
             }
             labelRow.addView(label, LinearLayout.LayoutParams(0, dp(38), 1f))
             labelRow.addView(makeButton("▶ ОКРЕМО") { previewStem(index) },
-                LinearLayout.LayoutParams(dp(112), dp(34)))
+                LinearLayout.LayoutParams(dp(92), dp(34)).apply { rightMargin = dp(4) })
+            if (index == 4) {
+                labelRow.addView(makeButton("▶ ВАРІАНТ B") { previewGuitarCandidate() },
+                    LinearLayout.LayoutParams(dp(104), dp(34)))
+            }
             content.addView(labelRow)
             val bar = SeekBar(this).apply {
                 max = 100; progress = 100
@@ -284,12 +289,28 @@ class StemSeparationActivity : AppCompatActivity() {
                     NativeEngine.ProgressListener { f, stage -> setProgress(0.46f + f * 0.16f, "Підготовка: " + stage); true })
                 raw.delete()
                 NativeEngine.separate(prepared.absolutePath, output.absolutePath, STEMS.toSet(), 1, 0, true,
-                    NativeEngine.ProgressListener { f, stage -> setProgress(0.63f + f * 0.18f, "Розділення доріжок: " + stage); true })
+                    NativeEngine.ProgressListener { f, stage -> setProgress(0.63f + f * 0.16f, "Основне розділення: " + stage); true })
 
-                // Keep the guitar stem from the original six-stem inference.
-                // A second offset inference followed by sample-wise averaging can
-                // create phase cancellation/comb filtering, heard as level dips and
-                // a changed guitar tone around vocal passages. Do not blend predictions.
+                // Experimental A/B candidate: same supported 6-stem model, different
+                // input alignment. Preserve guitar.wav exactly; never average predictions.
+                var candidateMessage = "Тестовий варіант B не створено."
+                try {
+                    val shiftSamples = 11_025 // 250 ms at 44.1 kHz
+                    val shiftedPrepared = File(cacheDir, "stem_prepared_shifted.f32")
+                    val candidateDir = File(cacheDir, "stem_candidate_" + System.currentTimeMillis())
+                    candidateDir.mkdirs()
+                    createShiftedPreparedInput(prepared, shiftedPrepared, shiftSamples)
+                    NativeEngine.separate(shiftedPrepared.absolutePath, candidateDir.absolutePath, setOf("guitar"), 1, 0, true,
+                        NativeEngine.ProgressListener { f, stage -> setProgress(0.80f + f * 0.17f, "Тестовий варіант гітари: " + stage); true })
+                    val candidate = File(candidateDir, "guitar.wav")
+                    if (!candidate.isFile) throw IOException("Модель не створила тестову гітарну доріжку.")
+                    trimWavPrefix(candidate, File(output, "guitar_alt.wav"), shiftSamples)
+                    candidateMessage = "Створено тестовий варіант B з іншим часовим зміщенням."
+                    candidateDir.deleteRecursively()
+                    shiftedPrepared.delete()
+                } catch (candidateError: Exception) {
+                    candidateMessage = "Тестовий варіант B не створено: " + (candidateError.message ?: "помилка")
+                }
                 prepared.delete()
                 if (STEMS.any { !File(output, it + ".wav").exists() }) throw IOException("Створено не всі доріжки.")
                 val stemDiagnostics = try {
@@ -301,8 +322,9 @@ class StemSeparationActivity : AppCompatActivity() {
                     try {
                         createPlayers(output)
                         setProgress(1f, "Готово • " + engineInfo)
-                        status?.text = "Доріжки створені Demucs. Піковий рівень / RMS / кліпінг кожної WAV-доріжки:\n" + stemDiagnostics +
-                            "\n\nПрослухайте «ОКРЕМО» для кожної доріжки. Якщо спотворення є вже окремо — дефект на виході розділення; якщо лише в мікші — проблема змішування."
+                        status?.text = "Доріжки створені Demucs. " + candidateMessage +
+                            "\nПіковий рівень / RMS / кліпінг основних WAV-доріжок:\n" + stemDiagnostics +
+                            "\n\nПорівняйте гітару A («ОКРЕМО») та B («ВАРІАНТ B»). Це два окремі результати моделі; вони не змішуються."
                     } catch (e: Exception) {
                         status?.text = "Доріжки збережено, але мікшер не запустився: " + (e.message ?: "помилка")
                     }
@@ -996,64 +1018,40 @@ class StemSeparationActivity : AppCompatActivity() {
         }
     }
 
-    // Aligns pass two by removing its prepended silence, then averages PCM16 samples.
-    private fun blendAlignedGuitarPasses(first: File, shifted: File, shiftSamples: Int) {
-        if (!first.isFile || !shifted.isFile) throw IOException("Не створено обидві версії гітарної доріжки.")
-        val shiftBytes = shiftSamples.toLong() * 4L
-        val temp = File(first.parentFile, "guitar_ensemble.wav.tmp")
-        RandomAccessFile(first, "r").use { a ->
-            RandomAccessFile(shifted, "r").use { b ->
-                val ah = ByteArray(44)
-                val bh = ByteArray(44)
-                a.readFully(ah); b.readFully(bh)
-                val ahb = ByteBuffer.wrap(ah).order(ByteOrder.LITTLE_ENDIAN)
-                val bhb = ByteBuffer.wrap(bh).order(ByteOrder.LITTLE_ENDIAN)
-                fun valid(h: ByteArray, input: RandomAccessFile): Long {
-                    val header = ByteBuffer.wrap(h).order(ByteOrder.LITTLE_ENDIAN)
-                    if (String(h, 0, 4, Charsets.US_ASCII) != "RIFF" ||
-                        String(h, 8, 4, Charsets.US_ASCII) != "WAVE" ||
-                        header.getShort(20).toInt() != 1 || header.getShort(22).toInt() != 2 ||
-                        header.getShort(34).toInt() != 16 ||
-                        String(h, 36, 4, Charsets.US_ASCII) != "data" ||
-                        header.getInt(24) != 44100) throw IOException("Непідтримуваний формат гітарної доріжки.")
-                    return minOf(header.getInt(40).toLong() and 0xffffffffL, (input.length() - 44L).coerceAtLeast(0L))
-                }
-                val aBytes = valid(ah, a)
-                val bBytes = valid(bh, b)
-                val usable = minOf(aBytes, bBytes - shiftBytes)
-                val dataBytes = usable - usable % 4L
-                if (dataBytes <= 0L || dataBytes > 0xffffffffL - 36L)
-                    throw IOException("Некоректна тривалість повторної гітарної доріжки.")
-                b.seek(44L + shiftBytes)
-                ahb.putInt(4, (36L + dataBytes).toInt())
-                ahb.putInt(40, dataBytes.toInt())
-                FileOutputStream(temp).buffered().use { output ->
-                    output.write(ah)
-                    val left = ByteArray(32 * 1024)
-                    val right = ByteArray(32 * 1024)
-                    val mixed = ByteArray(32 * 1024)
-                    var remaining = dataBytes
-                    while (remaining > 0L) {
-                        val count = minOf(left.size.toLong(), remaining).toInt().let { it - it % 4 }
-                        a.readFully(left, 0, count)
-                        b.readFully(right, 0, count)
-                        var p = 0
-                        while (p < count) {
-                            val av = ((left[p].toInt() and 255) or (left[p + 1].toInt() shl 8)).toShort().toInt()
-                            val bv = ((right[p].toInt() and 255) or (right[p + 1].toInt() shl 8)).toShort().toInt()
-                            val value = ((av + bv) / 2).coerceIn(-32768, 32767)
-                            mixed[p] = value.toByte()
-                            mixed[p + 1] = (value shr 8).toByte()
-                            p += 2
-                        }
-                        output.write(mixed, 0, count)
-                        remaining -= count
-                    }
+    // Trim the known leading silence from the shifted inference without mixing predictions.
+    private fun trimWavPrefix(source: File, destination: File, shiftSamples: Int) {
+        if (!source.isFile || shiftSamples <= 0) throw IOException("Некоректна тестова гітарна доріжка.")
+        RandomAccessFile(source, "r").use { input ->
+            val header = ByteArray(44)
+            input.readFully(header)
+            val h = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+            if (String(header, 0, 4, Charsets.US_ASCII) != "RIFF" ||
+                String(header, 8, 4, Charsets.US_ASCII) != "WAVE" ||
+                h.getShort(20).toInt() != 1 || h.getShort(22).toInt() != 2 ||
+                h.getShort(34).toInt() != 16 || h.getInt(24) != 44100 ||
+                String(header, 36, 4, Charsets.US_ASCII) != "data") {
+                throw IOException("Непідтримуваний формат тестової гітари.")
+            }
+            val dataBytes = minOf(h.getInt(40).toLong() and 0xffffffffL, input.length() - 44L)
+            val trimBytes = shiftSamples.toLong() * 4L
+            val remaining = dataBytes - trimBytes
+            val aligned = remaining - remaining % 4L
+            if (aligned <= 0L || aligned > 0xffffffffL - 36L) throw IOException("Некоректна довжина тестової гітари.")
+            h.putInt(4, (36L + aligned).toInt())
+            h.putInt(40, aligned.toInt())
+            input.seek(44L + trimBytes)
+            destination.outputStream().buffered().use { output ->
+                output.write(header)
+                val buffer = ByteArray(64 * 1024)
+                var left = aligned
+                while (left > 0L) {
+                    val count = minOf(buffer.size.toLong(), left).toInt().let { it - it % 4 }
+                    input.readFully(buffer, 0, count)
+                    output.write(buffer, 0, count)
+                    left -= count
                 }
             }
         }
-        if (first.exists() && !first.delete()) { temp.delete(); throw IOException("Не вдалося замінити гітарну доріжку.") }
-        if (!temp.renameTo(first)) { temp.delete(); throw IOException("Не вдалося зберегти покращену гітарну доріжку.") }
     }
 
     private fun analyzeSeparatedStems(directory: File): String {
@@ -1134,7 +1132,45 @@ class StemSeparationActivity : AppCompatActivity() {
         }
         pausePlayers()
     }
+    private fun previewGuitarCandidate() {
+        val candidate = lastOutputDir?.let { File(it, "guitar_alt.wav") }
+        if (candidate == null || !candidate.isFile) {
+            Toast.makeText(this, "Тестовий варіант B відсутній.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        pausePlayers()
+        try {
+            try { guitarCandidatePlayer?.stop() } catch (_: Exception) { }
+            try { guitarCandidatePlayer?.release() } catch (_: Exception) { }
+            val player = MediaPlayer()
+            guitarCandidatePlayer = player
+            player.setDataSource(candidate.absolutePath)
+            player.setOnPreparedListener {
+                it.start()
+                status?.text = "Прослуховується гітара B — тестове часове зміщення."
+            }
+            player.setOnCompletionListener {
+                try { it.release() } catch (_: Exception) { }
+                if (guitarCandidatePlayer === it) guitarCandidatePlayer = null
+            }
+            player.setOnErrorListener { mp, _, _ ->
+                try { mp.release() } catch (_: Exception) { }
+                if (guitarCandidatePlayer === mp) guitarCandidatePlayer = null
+                status?.text = "Не вдалося відтворити тестову гітару B."
+                true
+            }
+            player.prepareAsync()
+        } catch (e: Exception) {
+            try { guitarCandidatePlayer?.release() } catch (_: Exception) { }
+            guitarCandidatePlayer = null
+            status?.text = "Помилка відтворення гітари B: " + (e.message ?: "невідома помилка")
+        }
+    }
+
     private fun previewStem(index: Int) {
+        try { guitarCandidatePlayer?.stop() } catch (_: Exception) { }
+        try { guitarCandidatePlayer?.release() } catch (_: Exception) { }
+        guitarCandidatePlayer = null
         val m = mixer ?: run {
             Toast.makeText(this, "Спочатку розділіть пісню.", Toast.LENGTH_SHORT).show()
             return
@@ -1148,6 +1184,9 @@ class StemSeparationActivity : AppCompatActivity() {
     }
 
     private fun togglePlayback() {
+        try { guitarCandidatePlayer?.stop() } catch (_: Exception) { }
+        try { guitarCandidatePlayer?.release() } catch (_: Exception) { }
+        guitarCandidatePlayer = null
         val m = mixer ?: return
         if (m.isPlaying) {
             pausePlayers()
@@ -1162,11 +1201,17 @@ class StemSeparationActivity : AppCompatActivity() {
     }
     private fun pausePlayers() {
         mixer?.pause()
+        try { guitarCandidatePlayer?.pause() } catch (_: Exception) { }
+        try { guitarCandidatePlayer?.release() } catch (_: Exception) { }
+        guitarCandidatePlayer = null
         playButton?.text = "▶  СЛУХАТИ МІКШ"
     }
     private fun releasePlayers() {
         try { mixer?.close() } catch (_: Exception) { }
         mixer = null
+        try { guitarCandidatePlayer?.stop() } catch (_: Exception) { }
+        try { guitarCandidatePlayer?.release() } catch (_: Exception) { }
+        guitarCandidatePlayer = null
     }
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     override fun onResume() { super.onResume(); handler.removeCallbacks(ticker); handler.post(ticker) }
