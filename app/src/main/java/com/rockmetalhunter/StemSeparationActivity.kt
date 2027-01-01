@@ -1018,68 +1018,7 @@ class StemSeparationActivity : AppCompatActivity() {
         }
     }
 
-    // Aligns pass two by removing its prepended silence, then averages PCM16 samples.
-    private fun blendAlignedGuitarPasses(first: File, shifted: File, shiftSamples: Int) {
-        if (!first.isFile || !shifted.isFile) throw IOException("Не створено обидві версії гітарної доріжки.")
-        val shiftBytes = shiftSamples.toLong() * 4L
-        val temp = File(first.parentFile, "guitar_ensemble.wav.tmp")
-        RandomAccessFile(first, "r").use { a ->
-            RandomAccessFile(shifted, "r").use { b ->
-                val ah = ByteArray(44)
-                val bh = ByteArray(44)
-                a.readFully(ah); b.readFully(bh)
-                val ahb = ByteBuffer.wrap(ah).order(ByteOrder.LITTLE_ENDIAN)
-                val bhb = ByteBuffer.wrap(bh).order(ByteOrder.LITTLE_ENDIAN)
-                fun valid(h: ByteArray, input: RandomAccessFile): Long {
-                    val header = ByteBuffer.wrap(h).order(ByteOrder.LITTLE_ENDIAN)
-                    if (String(h, 0, 4, Charsets.US_ASCII) != "RIFF" ||
-                        String(h, 8, 4, Charsets.US_ASCII) != "WAVE" ||
-                        header.getShort(20).toInt() != 1 || header.getShort(22).toInt() != 2 ||
-                        header.getShort(34).toInt() != 16 ||
-                        String(h, 36, 4, Charsets.US_ASCII) != "data" ||
-                        header.getInt(24) != 44100) throw IOException("Непідтримуваний формат гітарної доріжки.")
-                    return minOf(header.getInt(40).toLong() and 0xffffffffL, (input.length() - 44L).coerceAtLeast(0L))
-                }
-                val aBytes = valid(ah, a)
-                val bBytes = valid(bh, b)
-                val usable = minOf(aBytes, bBytes - shiftBytes)
-                val dataBytes = usable - usable % 4L
-                if (dataBytes <= 0L || dataBytes > 0xffffffffL - 36L)
-                    throw IOException("Некоректна тривалість повторної гітарної доріжки.")
-                b.seek(44L + shiftBytes)
-                ahb.putInt(4, (36L + dataBytes).toInt())
-                ahb.putInt(40, dataBytes.toInt())
-                FileOutputStream(temp).buffered().use { output ->
-                    output.write(ah)
-                    val left = ByteArray(32 * 1024)
-                    val right = ByteArray(32 * 1024)
-                    val mixed = ByteArray(32 * 1024)
-                    var remaining = dataBytes
-                    while (remaining > 0L) {
-                        val count = minOf(left.size.toLong(), remaining).toInt().let { it - it % 4 }
-                        a.readFully(left, 0, count)
-                        b.readFully(right, 0, count)
-                        var p = 0
-                        while (p < count) {
-                            val av = ((left[p].toInt() and 255) or (left[p + 1].toInt() shl 8)).toShort().toInt()
-                            val bv = ((right[p].toInt() and 255) or (right[p + 1].toInt() shl 8)).toShort().toInt()
-                            val value = ((av + bv) / 2).coerceIn(-32768, 32767)
-                            mixed[p] = value.toByte()
-                            mixed[p + 1] = (value shr 8).toByte()
-                            p += 2
-                        }
-                        output.write(mixed, 0, count)
-                        remaining -= count
-                    }
-                }
-            }
-        }
-        if (first.exists() && !first.delete()) { temp.delete(); throw IOException("Не вдалося замінити гітарну доріжку.") }
-        if (!temp.renameTo(first)) { temp.delete(); throw IOException("Не вдалося зберегти покращену гітарну доріжку.") }
-    }
-
-    // Removes only the known leading silence from the shifted candidate.
-    // The original guitar.wav is kept untouched; candidate waveforms are never averaged.
+    // Trim the known leading silence from the shifted inference without mixing predictions.
     private fun trimWavPrefix(source: File, destination: File, shiftSamples: Int) {
         if (!source.isFile || shiftSamples <= 0) throw IOException("Некоректна тестова гітарна доріжка.")
         RandomAccessFile(source, "r").use { input ->
@@ -1262,6 +1201,9 @@ class StemSeparationActivity : AppCompatActivity() {
     }
     private fun pausePlayers() {
         mixer?.pause()
+        try { guitarCandidatePlayer?.pause() } catch (_: Exception) { }
+        try { guitarCandidatePlayer?.release() } catch (_: Exception) { }
+        guitarCandidatePlayer = null
         playButton?.text = "▶  СЛУХАТИ МІКШ"
     }
     private fun releasePlayers() {
