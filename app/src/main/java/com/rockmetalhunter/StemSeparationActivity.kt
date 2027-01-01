@@ -32,6 +32,7 @@ class StemSeparationActivity : AppCompatActivity() {
     private val handler = Handler(Looper.getMainLooper())
     private val bars = ArrayList<SeekBar>()
     private var mixer: StemPcmMixer? = null
+    private var guitarCandidatePlayer: MediaPlayer? = null
     private val levels = IntArray(6) { 100 }
     private var soloPreviewIndex: Int? = null
     private var sourceUri: Uri? = null
@@ -155,7 +156,11 @@ class StemSeparationActivity : AppCompatActivity() {
             }
             labelRow.addView(label, LinearLayout.LayoutParams(0, dp(38), 1f))
             labelRow.addView(makeButton("▶ ОКРЕМО") { previewStem(index) },
-                LinearLayout.LayoutParams(dp(112), dp(34)))
+                LinearLayout.LayoutParams(dp(92), dp(34)).apply { rightMargin = dp(4) })
+            if (index == 4) {
+                labelRow.addView(makeButton("▶ ВАРІАНТ B") { previewGuitarCandidate() },
+                    LinearLayout.LayoutParams(dp(104), dp(34)))
+            }
             content.addView(labelRow)
             val bar = SeekBar(this).apply {
                 max = 100; progress = 100
