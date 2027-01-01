@@ -23,6 +23,7 @@ class AudioTrackEditorActivity : AppCompatActivity() {
     private val saveOutput = 6202
     private var source: Uri? = null
     private var durationUs = 0L
+    private var sourceIsMp3 = false
     private var startMs = 0L
     private var endMs = 0L
     private var player: MediaPlayer? = null
@@ -162,12 +163,13 @@ class AudioTrackEditorActivity : AppCompatActivity() {
             source = uri; try { contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
             startMs = 0; endMs = durationUs / 1000L; startBar.isEnabled = true; endBar.isEnabled = true; startBar.progress = 0; endBar.progress = 1000
             val display = contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { if (it.moveToFirst()) it.getString(0) else "audio" } ?: "audio"
+            sourceIsMp3 = display.endsWith(".mp3", true) || contentResolver.getType(uri).equals("audio/mpeg", true)
             nameInput.setText(display.substringBeforeLast('.')); saveButton.isEnabled = true; updateRange(); preparePreview(uri)
         } catch (e: Exception) { source = null; saveButton.isEnabled = false; Toast.makeText(this, e.message ?: "Помилка читання аудіо", Toast.LENGTH_LONG).show() }
     }
 
     private fun createOutput() {
-        val isMp3 = contentResolver.getType(source ?: return)?.equals("audio/mpeg", true) == true || nameInput.text.toString().endsWith(".mp3", true)
+        val isMp3 = sourceIsMp3
         val safe = nameInput.text.toString().trim().replace("/", "_").replace("\\", "_").ifBlank { "trimmed_track" }
         val mime = if (isMp3) "audio/mpeg" else "audio/mp4"
         val ext = if (isMp3) ".mp3" else ".m4a"
@@ -180,8 +182,7 @@ class AudioTrackEditorActivity : AppCompatActivity() {
         Thread {
             var ex: MediaExtractor? = null; var mux: MediaMuxer? = null; var temp: File? = null
             try {
-                val mime = contentResolver.getType(inputUri) ?: ""
-                if (mime.equals("audio/mpeg", true) || mime.equals("audio/mp3", true)) {
+                if (sourceIsMp3) {
                     temp = File(cacheDir, "trim_${System.currentTimeMillis()}.mp3")
                     val raw = File(cacheDir, "source_${System.currentTimeMillis()}.mp3")
                     try {
