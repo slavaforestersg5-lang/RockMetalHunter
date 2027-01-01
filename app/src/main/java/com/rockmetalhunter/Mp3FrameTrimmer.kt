@@ -39,7 +39,7 @@ internal object Mp3FrameTrimmer {
                 val b0 = src.read(); val b1 = src.read(); val b2 = src.read(); val b3 = src.read()
                 if (b3 < 0) break
                 val header = (b0 shl 24) or (b1 shl 16) or (b2 shl 8) or b3
-                if ((header ushr 21) and 0x7ff != 0x7ff) { offset++; continue }
+                if (((header ushr 21) and 0x7ff) != 0x7ff) { offset++; continue }
                 val version = (header ushr 19) and 3
                 val layer = (header ushr 17) and 3
                 val bitrateIndex = (header ushr 12) and 15
