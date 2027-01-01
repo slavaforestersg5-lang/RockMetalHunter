@@ -1193,7 +1193,45 @@ class StemSeparationActivity : AppCompatActivity() {
         }
         pausePlayers()
     }
+    private fun previewGuitarCandidate() {
+        val candidate = lastOutputDir?.let { File(it, "guitar_alt.wav") }
+        if (candidate == null || !candidate.isFile) {
+            Toast.makeText(this, "Тестовий варіант B відсутній.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        pausePlayers()
+        try {
+            try { guitarCandidatePlayer?.stop() } catch (_: Exception) { }
+            try { guitarCandidatePlayer?.release() } catch (_: Exception) { }
+            val player = MediaPlayer()
+            guitarCandidatePlayer = player
+            player.setDataSource(candidate.absolutePath)
+            player.setOnPreparedListener {
+                it.start()
+                status?.text = "Прослуховується гітара B — тестове часове зміщення."
+            }
+            player.setOnCompletionListener {
+                try { it.release() } catch (_: Exception) { }
+                if (guitarCandidatePlayer === it) guitarCandidatePlayer = null
+            }
+            player.setOnErrorListener { mp, _, _ ->
+                try { mp.release() } catch (_: Exception) { }
+                if (guitarCandidatePlayer === mp) guitarCandidatePlayer = null
+                status?.text = "Не вдалося відтворити тестову гітару B."
+                true
+            }
+            player.prepareAsync()
+        } catch (e: Exception) {
+            try { guitarCandidatePlayer?.release() } catch (_: Exception) { }
+            guitarCandidatePlayer = null
+            status?.text = "Помилка відтворення гітари B: " + (e.message ?: "невідома помилка")
+        }
+    }
+
     private fun previewStem(index: Int) {
+        try { guitarCandidatePlayer?.stop() } catch (_: Exception) { }
+        try { guitarCandidatePlayer?.release() } catch (_: Exception) { }
+        guitarCandidatePlayer = null
         val m = mixer ?: run {
             Toast.makeText(this, "Спочатку розділіть пісню.", Toast.LENGTH_SHORT).show()
             return
@@ -1207,6 +1245,9 @@ class StemSeparationActivity : AppCompatActivity() {
     }
 
     private fun togglePlayback() {
+        try { guitarCandidatePlayer?.stop() } catch (_: Exception) { }
+        try { guitarCandidatePlayer?.release() } catch (_: Exception) { }
+        guitarCandidatePlayer = null
         val m = mixer ?: return
         if (m.isPlaying) {
             pausePlayers()
@@ -1226,6 +1267,9 @@ class StemSeparationActivity : AppCompatActivity() {
     private fun releasePlayers() {
         try { mixer?.close() } catch (_: Exception) { }
         mixer = null
+        try { guitarCandidatePlayer?.stop() } catch (_: Exception) { }
+        try { guitarCandidatePlayer?.release() } catch (_: Exception) { }
+        guitarCandidatePlayer = null
     }
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
     override fun onResume() { super.onResume(); handler.removeCallbacks(ticker); handler.post(ticker) }
