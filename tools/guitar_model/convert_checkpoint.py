@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Convert the guitar-fine-tuned HTDemucs 6s checkpoint to Demucs safetensors.
 
-The Android C++ engine reads the official Demucs safetensors tensor layout.
-The fine-tuned checkpoint stores the bare HTDemucs state_dict, while Demucs'
-BagOfModels wrapper expects each tensor under the "models.0." prefix.
+The Android C++ engine reads the official HTDemucs 6s safetensors key layout.
+The specialist checkpoint stores the bare model_state_dict, so preserve those
+keys exactly; the models.0. BagOfModels wrapper prefix is not part of the
+native safetensors layout.
 """
 from __future__ import annotations
 
@@ -15,7 +16,7 @@ import torch
 from safetensors import safe_open
 from safetensors.torch import save_file
 
-PREFIX = "models.0."
+WRAPPER_PREFIX = "models.0."
 EXPECTED_SOURCES = ("drums", "bass", "other", "vocals", "guitar", "piano")
 
 
@@ -37,18 +38,19 @@ def load_checkpoint(path: Path) -> dict[str, torch.Tensor]:
     for name, value in state.items():
         if not isinstance(name, str) or not isinstance(value, torch.Tensor):
             raise ValueError(f"Unexpected checkpoint entry: {name!r}")
-        if name.startswith(PREFIX):
-            raise ValueError(f"Unexpected pre-wrapped tensor name: {name}")
-        target_name = PREFIX + name
-        if target_name in converted:
-            raise ValueError(f"Duplicate tensor after key mapping: {target_name}")
+        if name.startswith(WRAPPER_PREFIX):
+            raise ValueError(
+                f"Checkpoint key already contains the BagOfModels wrapper prefix: {name}"
+            )
+        if name in converted:
+            raise ValueError(f"Duplicate tensor name: {name}")
         if value.layout != torch.strided:
             raise ValueError(f"Unsupported tensor layout for {name}: {value.layout}")
         if value.dtype not in (torch.float16, torch.float32, torch.bfloat16):
             raise ValueError(f"Unsupported tensor dtype for {name}: {value.dtype}")
         if not torch.isfinite(value).all().item():
             raise ValueError(f"Non-finite values found in tensor: {name}")
-        converted[target_name] = value.detach().cpu().contiguous()
+        converted[name] = value.detach().cpu().contiguous()
 
     return converted
 
@@ -109,7 +111,7 @@ def main() -> int:
                 "format": "pt",
                 "model": "htdemucs_6s_guitar_ft",
                 "sources": ",".join(EXPECTED_SOURCES),
-                "tensor_key_prefix": PREFIX,
+                "tensor_key_layout": "native_htdemucs_6s",
             },
         )
         print(f"Converted {len(tensors)} tensors to {args.output}")
