@@ -32,7 +32,6 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
     // to catch correlated peaks without hard clipping the waveform.
     private val mixHeadroom = 0.5f
     private val limiterCeiling = 0.96f
-    private val limiterLookAheadFrames = (sampleRate * 5L / 1000L).toInt().coerceAtLeast(1)
     private val limiterReleaseSeconds = 0.08f
     private val audioTrack: AudioTrack
     private var worker: Thread? = null
@@ -131,6 +130,7 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
     }
 
     private fun mixLoop() {
+        val limiterLookAheadFrames = (sampleRate * 5L / 1000L).toInt().coerceAtLeast(1)
         val input = Array(6) { ByteArray((chunkFrames + limiterLookAheadFrames) * channels * 2) }
         val output = ShortArray(chunkFrames * channels)
         var limiterGain = 1f
