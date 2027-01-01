@@ -13,7 +13,8 @@ jobs:
   publish:
     if: >-
       ${{ github.event.workflow_run.conclusion == 'success' &&
-          github.event.workflow_run.head_branch == 'main' }}
+          (github.event.workflow_run.head_branch == 'main' ||
+           github.event.workflow_run.head_branch == 'experiment/guitar-specialist-native-integration-2027-01-01') }}
     runs-on: ubuntu-latest
     steps:
       - name: Download validated model artifact
