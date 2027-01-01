@@ -33,6 +33,9 @@ class StemSeparationActivity : AppCompatActivity() {
     private val bars = ArrayList<SeekBar>()
     private var mixer: StemPcmMixer? = null
     private val levels = IntArray(6) { 100 }
+    private var guitarDistortion = 0
+    private var guitarFadeInSeconds = 0
+    private var guitarFadeOutSeconds = 0
     private var sourceUri: Uri? = null
     private var nativeEngineTouched = false
     private var sourceName = "Аудіофайл"
@@ -159,6 +162,23 @@ class StemSeparationActivity : AppCompatActivity() {
             bars.add(bar)
             content.addView(label); content.addView(bar)
         }
+        content.addView(section("ЕФЕКТИ ДОРІЖКИ «ГІТАРА»"))
+        addGuitarEffectControl(content, "Іскаження (Distortion)", 100, guitarDistortion, "%") {
+            guitarDistortion = it
+            mixer?.setGuitarEffects(guitarDistortion, guitarFadeInSeconds * 1000, guitarFadeOutSeconds * 1000)
+        }
+        addGuitarEffectControl(content, "Наростання (Fade In)", 10, guitarFadeInSeconds, " с") {
+            guitarFadeInSeconds = it
+            mixer?.setGuitarEffects(guitarDistortion, guitarFadeInSeconds * 1000, guitarFadeOutSeconds * 1000)
+        }
+        addGuitarEffectControl(content, "Затухання (Fade Out)", 10, guitarFadeOutSeconds, " с") {
+            guitarFadeOutSeconds = it
+            mixer?.setGuitarEffects(guitarDistortion, guitarFadeInSeconds * 1000, guitarFadeOutSeconds * 1000)
+        }
+        content.addView(TextView(this).apply {
+            text = "Ефекти впливають лише на гітару під час прослуховування мікшу. Початковий WAV-файл не змінюється."
+            textSize = 10f; setTextColor(0xFF9CB9CA.toInt()); setPadding(0, dp(5), 0, dp(8))
+        })
         content.addView(section("ПРОСЛУХОВУВАННЯ МІКШУ"))
         playButton = makeButton("▶  СЛУХАТИ") { togglePlayback() }.apply { isEnabled = false }
         content.addView(playButton, LinearLayout.LayoutParams(-1, dp(44)))
@@ -181,6 +201,36 @@ class StemSeparationActivity : AppCompatActivity() {
         scroll.addView(content)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
+    }
+
+    private fun addGuitarEffectControl(
+        container: LinearLayout,
+        title: String,
+        maxValue: Int,
+        initialValue: Int,
+        suffix: String,
+        onChanged: (Int) -> Unit
+    ) {
+        val label = TextView(this).apply {
+            text = "$title: $initialValue$suffix"
+            textSize = 12f
+            setTextColor(0xFFEAF7FF.toInt())
+        }
+        val control = SeekBar(this).apply {
+            max = maxValue
+            progress = initialValue
+            progressTintList = android.content.res.ColorStateList.valueOf(0xFF20D5E8.toInt())
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
+                    label.text = "$title: $value$suffix"
+                    onChanged(value)
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
+            })
+        }
+        container.addView(label)
+        container.addView(control)
     }
 
     private fun section(textValue: String) = TextView(this).apply {
