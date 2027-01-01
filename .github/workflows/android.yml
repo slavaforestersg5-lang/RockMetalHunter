@@ -1,7 +1,7 @@
 name: Android APK
 on:
   push:
-    branches: [ "main", "feature/artist-info-and-lyrics", "feature/audio-track-editor-2027-01-01", "fix/stem-mix-stable-level-2027-01-01", "fix/stem-lookahead-limiter-transitions-2027-01-01", "fix/stem-static-headroom-2027-01-01", "feature/individual-stem-audition-2027-01-01", "fix/remove-guitar-effects-diagnose-stem-audio-2027-01-01", "experiment/guitar-shifted-candidate-2027-01-01" ]
+    branches: [ "main", "feature/artist-info-and-lyrics", "feature/audio-track-editor-2027-01-01", "fix/stem-mix-stable-level-2027-01-01", "fix/stem-lookahead-limiter-transitions-2027-01-01", "fix/stem-static-headroom-2027-01-01", "feature/individual-stem-audition-2027-01-01", "fix/remove-guitar-effects-diagnose-stem-audio-2027-01-01", "experiment/guitar-shifted-candidate-2027-01-01", "experiment/guitar-specialist-native-integration-2027-01-01" ]
   workflow_dispatch:
 jobs:
   build:
@@ -20,8 +20,13 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018" "cmake;3.22.1"
       - name: Build debug APK
-        run: gradle assembleDebug
+        run: |
+          if [ "$GITHUB_REF_NAME" = "experiment/guitar-specialist-native-integration-2027-01-01" ]; then
+            gradle assembleDebug -PguitarSpecialistTest=true
+          else
+            gradle assembleDebug
+          fi
       - uses: actions/upload-artifact@v4
         with:
-          name: RockMetalHunter-debug
+          name: RockMetalHunter-guitar-specialist-beta
           path: app/build/outputs/apk/debug/app-debug.apk

@@ -111,6 +111,8 @@ def main() -> int:
                 "format": "pt",
                 "model": "htdemucs_6s_guitar_ft",
                 "sources": ",".join(EXPECTED_SOURCES),
+                # The pinned native engine uses this metadata field to distinguish 6-stem weights.
+                "args": '["drums","bass","other","vocals","guitar","piano"]',
                 "tensor_key_layout": "native_htdemucs_6s",
             },
         )

@@ -53,9 +53,58 @@ jobs:
             guitar_htdemucs_6s.pt \
             guitar_htdemucs_6s.safetensors \
             --base-safetensors 5c90dfd2.safetensors
+      - name: Record specialist weights checksum
+        run: sha256sum guitar_htdemucs_6s.safetensors
       - uses: actions/upload-artifact@v4
         with:
           name: guitar-specialist-converted-weights
           path: guitar_htdemucs_6s.safetensors
           if-no-files-found: error
           retention-days: 7
+
+
+  native-engine-validation:
+    name: Load and run specialist weights in pinned native engine
+    needs: real-checkpoint-validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: guitar-specialist-converted-weights
+          path: weights
+      - name: Install native engine build dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libvulkan-dev mesa-vulkan-drivers glslang-tools
+      - name: Fetch pinned native engine
+        run: |
+          git clone https://github.com/jPaauwe/demucs-android.git demucs-engine
+          git -C demucs-engine checkout f4bc42b6c209beea2aa4a04d37c75cd06b0c90d2
+          git -C demucs-engine submodule update --init --recursive
+      - name: Build desktop native engine
+        run: |
+          cmake -S demucs-engine -B demucs-engine/build -DCMAKE_BUILD_TYPE=Release -DSDENGINE_TOOLS=ON
+          cmake --build demucs-engine/build -j2
+      - name: Install native validation Python dependency
+        run: python -m pip install numpy
+      - name: Run specialist model through native loader and guitar output
+        env:
+          SD_NO_GPU: "1"
+          SD_THREADS: "2"
+        run: |
+          python - <<'PY'
+          import numpy as np
+          fs = 44100
+          t = np.arange(fs * 8, dtype=np.float32) / fs
+          # Deterministic stereo test signal with distorted-guitar-like harmonics.
+          guitar = sum(np.sin(2*np.pi*f*t) / h for h, f in enumerate((110, 220, 330, 440, 550), 1))
+          guitar = (0.16 * np.tanh(4 * guitar)).astype(np.float32)
+          stereo = np.column_stack((guitar, guitar * 0.93)).astype(np.float32)
+          stereo.tofile("specialist-test.raw")
+          PY
+          mkdir -p specialist-out
+          demucs-engine/build/sdengine_cli prepare specialist-test.raw 44100 2 specialist-test.f32
+          demucs-engine/build/sdengine_cli separate weights/guitar_htdemucs_6s.safetensors specialist-test.f32 specialist-out 1 1000
+          test -s specialist-out/guitar.wav
+          echo "PASS: native engine loaded the six-stem specialist checkpoint and wrote guitar.wav"

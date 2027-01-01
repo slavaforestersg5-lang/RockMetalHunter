@@ -1,0 +1,16 @@
+diff --git a/src/engine.cpp b/src/engine.cpp
+--- a/src/engine.cpp
++++ b/src/engine.cpp
+@@ -244,6 +244,12 @@ std::string load_model(const std::string &path)
+     std::lock_guard<std::mutex> lk(g_model_mutex);
+     if (g_model && g_model_path == path)
+         return "";
++    // Model switching is used by the experimental guitar A/B pass. Release
++    // the previous model before allocating the replacement: keeping both
++    // HTDemucs 6s instances alive can exceed the memory budget on Android.
++    g_model.reset();
++    g_model_path.clear();
++    sdgpu::clear_weights();
+     try
+     {
+         auto model = std::make_unique<demucscpp::demucs_model>();

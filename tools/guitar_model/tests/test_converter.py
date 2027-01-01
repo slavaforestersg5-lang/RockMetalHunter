@@ -39,6 +39,9 @@ class ConverterTests(unittest.TestCase):
             self.assertIn("exact tensor key set and shapes match", result.stdout)
             with safe_open(str(output), framework="pt", device="cpu") as converted:
                 self.assertEqual(set(converted.keys()), set(state.keys()))
+                metadata = converted.metadata()
+                self.assertIn('"piano"', metadata.get("args", ""))
+                self.assertEqual(metadata.get("tensor_key_layout"), "native_htdemucs_6s")
 
     def test_rejects_mismatched_base_shapes(self):
         with tempfile.TemporaryDirectory() as tmp:

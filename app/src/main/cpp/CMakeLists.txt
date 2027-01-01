@@ -65,6 +65,7 @@ if(ANDROID_ABI STREQUAL "arm64-v8a")
         GIT_REPOSITORY https://github.com/jPaauwe/demucs-android.git
         GIT_TAG f4bc42b6c209beea2aa4a04d37c75cd06b0c90d2
         GIT_SUBMODULES_RECURSE TRUE
+        PATCH_COMMAND git apply "${CMAKE_CURRENT_LIST_DIR}/patches/guitar-specialist-model-switch.patch"
     )
     FetchContent_MakeAvailable(demucs_android_engine)
 else()
