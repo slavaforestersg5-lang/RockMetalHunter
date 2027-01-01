@@ -188,33 +188,16 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
                 val levels = synchronized(lock) { volumes.copyOf() }
                 val sampleCount = count * channels
 
-                // Calculate a stereo-linked peak over the next 5 ms. The gain reduction
-                // therefore starts before a transient reaches the output, avoiding the
-                // abrupt sample clipping that previously distorted dense passages.
-                for (frameIndex in 0 until count) {
-                    var lookAheadPeak = 0f
-                    val windowEnd = min(readFrames, frameIndex + limiterLookAheadFrames + 1)
-                    for (peakFrame in frameIndex until windowEnd) {
-                        var peakLeft = 0f
-                        var peakRight = 0f
-                        val peakOffset = peakFrame * channels * 2
-                        for (stem in 0 until 6) {
-                            val byteOffset = peakOffset
-                            val leftSample = ((input[stem][byteOffset].toInt() and 0xff) or
-                                (input[stem][byteOffset + 1].toInt() shl 8)).toShort().toInt()
-                            val rightSample = ((input[stem][byteOffset + 2].toInt() and 0xff) or
-                                (input[stem][byteOffset + 3].toInt() shl 8)).toShort().toInt()
-                            peakLeft += leftSample * (1f / 32768f) * levels[stem]
-                            peakRight += rightSample * (1f / 32768f) * levels[stem]
-                        }
-                        lookAheadPeak = max(lookAheadPeak,
-                            max(kotlin.math.abs(peakLeft), kotlin.math.abs(peakRight)) * mixHeadroom)
-                    }
-
-                    val sampleOffset = frameIndex * channels
+                // Pre-mix the current block plus its look-ahead tail once. A monotonic
+                // peak deque then gives the maximum stereo-linked peak in O(n), keeping
+                // the limiter light enough for mid-range phones.
+                val mixedLeft = FloatArray(readFrames)
+                val mixedRight = FloatArray(readFrames)
+                val framePeaks = FloatArray(readFrames)
+                for (mixFrame in 0 until readFrames) {
                     var left = 0f
                     var right = 0f
-                    val byteOffset = sampleOffset * 2
+                    val byteOffset = mixFrame * channels * 2
                     for (stem in 0 until 6) {
                         val leftSample = ((input[stem][byteOffset].toInt() and 0xff) or
                             (input[stem][byteOffset + 1].toInt() shl 8)).toShort().toInt()
@@ -223,7 +206,27 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
                         left += leftSample * (1f / 32768f) * levels[stem]
                         right += rightSample * (1f / 32768f) * levels[stem]
                     }
+                    mixedLeft[mixFrame] = left
+                    mixedRight[mixFrame] = right
+                    framePeaks[mixFrame] =
+                        max(kotlin.math.abs(left), kotlin.math.abs(right)) * mixHeadroom
+                }
 
+                val deque = IntArray(readFrames)
+                var dequeHead = 0
+                var dequeTail = 0
+                val initialEnd = min(readFrames - 1, limiterLookAheadFrames)
+                for (i in 0..initialEnd) {
+                    while (dequeTail > dequeHead &&
+                        framePeaks[deque[dequeTail - 1]] <= framePeaks[i]) dequeTail--
+                    deque[dequeTail++] = i
+                }
+
+                // The limiter sees up to 5 ms ahead, attacks immediately, and releases
+                // smoothly over 80 ms. A single gain value for L/R preserves stereo image.
+                for (frameIndex in 0 until count) {
+                    while (dequeHead < dequeTail && deque[dequeHead] < frameIndex) dequeHead++
+                    val lookAheadPeak = framePeaks[deque[dequeHead]]
                     val targetGain = if (lookAheadPeak > limiterCeiling)
                         limiterCeiling / lookAheadPeak else 1f
                     limiterGain = if (targetGain < limiterGain) {
@@ -232,12 +235,20 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
                         limiterGain + (1f - limiterGain) * releaseCoefficient
                     }
 
-                    // One shared gain preserves stereo image. The final clamp is only
-                    // a numerical safety net; normal peak control is handled smoothly above.
-                    val outLeft = (left * mixHeadroom * limiterGain).coerceIn(-1f, 0.9999695f)
-                    val outRight = (right * mixHeadroom * limiterGain).coerceIn(-1f, 0.9999695f)
+                    val sampleOffset = frameIndex * channels
+                    val outLeft = (mixedLeft[frameIndex] * mixHeadroom * limiterGain)
+                        .coerceIn(-1f, 0.9999695f)
+                    val outRight = (mixedRight[frameIndex] * mixHeadroom * limiterGain)
+                        .coerceIn(-1f, 0.9999695f)
                     output[sampleOffset] = (outLeft * 32768f).toInt().toShort()
                     output[sampleOffset + 1] = (outRight * 32768f).toInt().toShort()
+
+                    val nextIndex = frameIndex + limiterLookAheadFrames + 1
+                    if (nextIndex < readFrames) {
+                        while (dequeTail > dequeHead &&
+                            framePeaks[deque[dequeTail - 1]] <= framePeaks[nextIndex]) dequeTail--
+                        deque[dequeTail++] = nextIndex
+                    }
                 }
 
                 // Look-ahead bytes were read only for peak detection. Rewind that tail so
