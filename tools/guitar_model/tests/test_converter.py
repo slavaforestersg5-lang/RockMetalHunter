@@ -8,7 +8,8 @@ import torch
 from safetensors.torch import save_file
 
 
-ROOT = Path(__file__).resolve().parents[2]
+# test_converter.py -> tests -> guitar_model -> tools -> repository root
+ROOT = Path(__file__).resolve().parents[3]
 CONVERTER = ROOT / "tools" / "guitar_model" / "convert_checkpoint.py"
 
 
