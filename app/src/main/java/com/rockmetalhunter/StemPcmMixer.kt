@@ -150,6 +150,7 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
                             audioTrack.flush()
                             wavs.forEach { it.file.seek(it.dataOffset + seek * channels * 2L) }
                             baseFrame = seek
+                            limiterGain = 1f
                             requestedSeek = null
                             if (playing) audioTrack.play()
                         } else if (playing && audioTrack.playState != AudioTrack.PLAYSTATE_PLAYING) {
@@ -232,7 +233,7 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
                     limiterGain = if (targetGain < limiterGain) {
                         targetGain
                     } else {
-                        limiterGain + (1f - limiterGain) * releaseCoefficient
+                        min(targetGain, limiterGain + (targetGain - limiterGain) * releaseCoefficient)
                     }
 
                     val sampleOffset = frameIndex * channels
