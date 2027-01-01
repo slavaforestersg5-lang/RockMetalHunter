@@ -273,7 +273,7 @@ class StemSeparationActivity : AppCompatActivity() {
             try {
                 val model = File(File(filesDir, "models"), "5c90dfd2.safetensors")
                 model.parentFile?.mkdirs()
-                if (!model.exists() || !verifyModel(model)) downloadModel(model, MODEL_URL, MODEL_SHA, 50_000_000L) {
+                if (!model.exists() || !verifyModel(model, MODEL_SHA, 50_000_000L)) downloadModel(model, MODEL_URL, MODEL_SHA, 50_000_000L) {
                     setProgress(0.02f + it * 0.18f, "Завантаження моделі: " + (it * 100).toInt() + "%")
                 }
                 setProgress(0.22f, "Завантаження нейромережі…")
