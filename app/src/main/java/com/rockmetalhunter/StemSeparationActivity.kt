@@ -289,12 +289,28 @@ class StemSeparationActivity : AppCompatActivity() {
                     NativeEngine.ProgressListener { f, stage -> setProgress(0.46f + f * 0.16f, "Підготовка: " + stage); true })
                 raw.delete()
                 NativeEngine.separate(prepared.absolutePath, output.absolutePath, STEMS.toSet(), 1, 0, true,
-                    NativeEngine.ProgressListener { f, stage -> setProgress(0.63f + f * 0.18f, "Розділення доріжок: " + stage); true })
+                    NativeEngine.ProgressListener { f, stage -> setProgress(0.63f + f * 0.16f, "Основне розділення: " + stage); true })
 
-                // Keep the guitar stem from the original six-stem inference.
-                // A second offset inference followed by sample-wise averaging can
-                // create phase cancellation/comb filtering, heard as level dips and
-                // a changed guitar tone around vocal passages. Do not blend predictions.
+                // Experimental A/B candidate: same supported 6-stem model, different
+                // input alignment. Preserve guitar.wav exactly; never average predictions.
+                var candidateMessage = "Тестовий варіант B не створено."
+                try {
+                    val shiftSamples = 11_025 // 250 ms at 44.1 kHz
+                    val shiftedPrepared = File(cacheDir, "stem_prepared_shifted.f32")
+                    val candidateDir = File(cacheDir, "stem_candidate_" + System.currentTimeMillis())
+                    candidateDir.mkdirs()
+                    createShiftedPreparedInput(prepared, shiftedPrepared, shiftSamples)
+                    NativeEngine.separate(shiftedPrepared.absolutePath, candidateDir.absolutePath, setOf("guitar"), 1, 0, true,
+                        NativeEngine.ProgressListener { f, stage -> setProgress(0.80f + f * 0.17f, "Тестовий варіант гітари: " + stage); true })
+                    val candidate = File(candidateDir, "guitar.wav")
+                    if (!candidate.isFile) throw IOException("Модель не створила тестову гітарну доріжку.")
+                    trimWavPrefix(candidate, File(output, "guitar_alt.wav"), shiftSamples)
+                    candidateMessage = "Створено тестовий варіант B з іншим часовим зміщенням."
+                    candidateDir.deleteRecursively()
+                    shiftedPrepared.delete()
+                } catch (candidateError: Exception) {
+                    candidateMessage = "Тестовий варіант B не створено: " + (candidateError.message ?: "помилка")
+                }
                 prepared.delete()
                 if (STEMS.any { !File(output, it + ".wav").exists() }) throw IOException("Створено не всі доріжки.")
                 val stemDiagnostics = try {
@@ -306,8 +322,9 @@ class StemSeparationActivity : AppCompatActivity() {
                     try {
                         createPlayers(output)
                         setProgress(1f, "Готово • " + engineInfo)
-                        status?.text = "Доріжки створені Demucs. Піковий рівень / RMS / кліпінг кожної WAV-доріжки:\n" + stemDiagnostics +
-                            "\n\nПрослухайте «ОКРЕМО» для кожної доріжки. Якщо спотворення є вже окремо — дефект на виході розділення; якщо лише в мікші — проблема змішування."
+                        status?.text = "Доріжки створені Demucs. " + candidateMessage +
+                            "\nПіковий рівень / RMS / кліпінг основних WAV-доріжок:\n" + stemDiagnostics +
+                            "\n\nПорівняйте гітару A («ОКРЕМО») та B («ВАРІАНТ B»). Це два окремі результати моделі; вони не змішуються."
                     } catch (e: Exception) {
                         status?.text = "Доріжки збережено, але мікшер не запустився: " + (e.message ?: "помилка")
                     }
@@ -1059,6 +1076,43 @@ class StemSeparationActivity : AppCompatActivity() {
         }
         if (first.exists() && !first.delete()) { temp.delete(); throw IOException("Не вдалося замінити гітарну доріжку.") }
         if (!temp.renameTo(first)) { temp.delete(); throw IOException("Не вдалося зберегти покращену гітарну доріжку.") }
+    }
+
+    // Removes only the known leading silence from the shifted candidate.
+    // The original guitar.wav is kept untouched; candidate waveforms are never averaged.
+    private fun trimWavPrefix(source: File, destination: File, shiftSamples: Int) {
+        if (!source.isFile || shiftSamples <= 0) throw IOException("Некоректна тестова гітарна доріжка.")
+        RandomAccessFile(source, "r").use { input ->
+            val header = ByteArray(44)
+            input.readFully(header)
+            val h = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+            if (String(header, 0, 4, Charsets.US_ASCII) != "RIFF" ||
+                String(header, 8, 4, Charsets.US_ASCII) != "WAVE" ||
+                h.getShort(20).toInt() != 1 || h.getShort(22).toInt() != 2 ||
+                h.getShort(34).toInt() != 16 || h.getInt(24) != 44100 ||
+                String(header, 36, 4, Charsets.US_ASCII) != "data") {
+                throw IOException("Непідтримуваний формат тестової гітари.")
+            }
+            val dataBytes = minOf(h.getInt(40).toLong() and 0xffffffffL, input.length() - 44L)
+            val trimBytes = shiftSamples.toLong() * 4L
+            val remaining = dataBytes - trimBytes
+            val aligned = remaining - remaining % 4L
+            if (aligned <= 0L || aligned > 0xffffffffL - 36L) throw IOException("Некоректна довжина тестової гітари.")
+            h.putInt(4, (36L + aligned).toInt())
+            h.putInt(40, aligned.toInt())
+            input.seek(44L + trimBytes)
+            destination.outputStream().buffered().use { output ->
+                output.write(header)
+                val buffer = ByteArray(64 * 1024)
+                var left = aligned
+                while (left > 0L) {
+                    val count = minOf(buffer.size.toLong(), left).toInt().let { it - it % 4 }
+                    input.readFully(buffer, 0, count)
+                    output.write(buffer, 0, count)
+                    left -= count
+                }
+            }
+        }
     }
 
     private fun analyzeSeparatedStems(directory: File): String {
