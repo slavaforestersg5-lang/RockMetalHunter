@@ -17,7 +17,7 @@ jobs:
            github.event.workflow_run.head_branch == 'experiment/guitar-specialist-native-integration-2027-01-01') }}
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository for GitHub release tooling
+      - name: Checkout repository
         uses: actions/checkout@v4
         with:
           ref: main
@@ -29,21 +29,30 @@ jobs:
           repository: ${{ github.repository }}
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ secrets.GITHUB_TOKEN }}
-      - name: Publish immutable prerelease asset for on-device download
+      - name: Install Git LFS
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq git-lfs
+          git lfs install --local
+      - name: Publish immutable public model branch
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
-          git fetch origin "$SOURCE_SHA"
           test -s weights/guitar_htdemucs_6s.safetensors
-          TAG="guitar-specialist-weights-v1"
-          if gh release view "$TAG" >/dev/null 2>&1; then
-            echo "Release $TAG already exists; refusing to replace a published model."
-            exit 1
+          echo "Source model commit: $SOURCE_SHA"
+          echo "SHA-256:"
+          sha256sum weights/guitar_htdemucs_6s.safetensors
+          WEIGHTS_BRANCH="model/guitar-specialist-weights-v1"
+          if git ls-remote --exit-code --heads origin "$WEIGHTS_BRANCH" >/dev/null 2>&1; then
+            echo "Immutable weights branch already exists; refusing to replace it."
+            exit 0
           fi
-          gh release create "$TAG" weights/guitar_htdemucs_6s.safetensors \
-            --target "$SOURCE_SHA" \
-            --title "Experimental HTDemucs 6s guitar specialist weights v1" \
-            --notes "Validated safetensors weights for the RockMetal Hunter experimental guitar A/B test. Not a stable app release." \
-            --prerelease
+          git checkout -b "$WEIGHTS_BRANCH"
+          git lfs track "models/guitar_htdemucs_6s.safetensors"
+          mkdir -p models
+          cp weights/guitar_htdemucs_6s.safetensors models/guitar_htdemucs_6s.safetensors
+          git add .gitattributes models/guitar_htdemucs_6s.safetensors
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "Add validated guitar specialist weights v1"
+          git push origin "$WEIGHTS_BRANCH"
