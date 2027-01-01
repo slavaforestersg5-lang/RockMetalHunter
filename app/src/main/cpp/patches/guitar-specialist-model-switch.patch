@@ -1,8 +1,7 @@
 diff --git a/src/engine.cpp b/src/engine.cpp
-index 314fc98575568b1fdc6cda82494fd83d9a6a2ee0..0000000000000000000000000000000000000000 100644
 --- a/src/engine.cpp
 +++ b/src/engine.cpp
-@@
+@@ -244,6 +244,11 @@ std::string load_model(const std::string &path)
      std::lock_guard<std::mutex> lk(g_model_mutex);
      if (g_model && g_model_path == path)
          return "";
