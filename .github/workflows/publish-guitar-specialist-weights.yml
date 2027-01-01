@@ -43,7 +43,7 @@ jobs:
           echo "Source model commit: $SOURCE_SHA"
           echo "SHA-256:"
           sha256sum weights/guitar_htdemucs_6s.safetensors
-          WEIGHTS_BRANCH="model/guitar-specialist-weights-v1"
+          WEIGHTS_BRANCH="guitar-specialist-weights-v1"
           if git ls-remote --exit-code --heads origin "$WEIGHTS_BRANCH" >/dev/null 2>&1; then
             echo "Immutable weights branch already exists; refusing to replace it."
             exit 0
