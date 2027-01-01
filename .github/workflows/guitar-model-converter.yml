@@ -53,6 +53,8 @@ jobs:
             guitar_htdemucs_6s.pt \
             guitar_htdemucs_6s.safetensors \
             --base-safetensors 5c90dfd2.safetensors
+      - name: Record specialist weights checksum
+        run: sha256sum guitar_htdemucs_6s.safetensors
       - uses: actions/upload-artifact@v4
         with:
           name: guitar-specialist-converted-weights
