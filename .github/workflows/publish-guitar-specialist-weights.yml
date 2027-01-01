@@ -1,0 +1,44 @@
+name: Publish guitar specialist weights
+
+on:
+  workflow_run:
+    workflows: ["Guitar model converter tests"]
+    types: [completed]
+
+permissions:
+  actions: read
+  contents: write
+
+jobs:
+  publish:
+    if: >-
+      ${{ github.event.workflow_run.conclusion == 'success' &&
+          (github.event.workflow_run.head_branch == 'main' ||
+           github.event.workflow_run.head_branch == 'experiment/guitar-specialist-native-integration-2027-01-01') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download validated model artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: guitar-specialist-converted-weights
+          path: weights
+          repository: ${{ github.repository }}
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish immutable prerelease asset for on-device download
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SOURCE_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+          test -s weights/guitar_htdemucs_6s.safetensors
+          TAG="guitar-specialist-weights-v1"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG already exists; refusing to replace a published model."
+            exit 1
+          fi
+          gh release create "$TAG" weights/guitar_htdemucs_6s.safetensors \
+            --target "$SOURCE_SHA" \
+            --title "Experimental HTDemucs 6s guitar specialist weights v1" \
+            --notes "Validated safetensors weights for the RockMetal Hunter experimental guitar A/B test. Not a stable app release." \
+            --prerelease
