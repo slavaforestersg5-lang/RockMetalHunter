@@ -401,12 +401,14 @@ class StemSeparationActivity : AppCompatActivity() {
     private data class QuickExportMode(
         val title: String,
         val fileName: String,
-        val gains: IntArray
+        val gains: IntArray,
+        val guitarEffects: Boolean = false
     )
 
     private fun quickExportModes() = listOf(
         QuickExportMode("Лише вокал", "Vocal", intArrayOf(0, 0, 0, 100, 0, 0)),
         QuickExportMode("Лише гітара", "Guitar", intArrayOf(0, 0, 0, 0, 100, 0)),
+        QuickExportMode("Гітара з ефектами", "Guitar_Effects", intArrayOf(0, 0, 0, 0, 100, 0), true),
         QuickExportMode("Лише ударні", "Drums", intArrayOf(100, 0, 0, 0, 0, 0)),
         QuickExportMode("Без вокалу", "Instrumental", intArrayOf(100, 100, 100, 0, 100, 100))
     )
@@ -427,7 +429,12 @@ class StemSeparationActivity : AppCompatActivity() {
                 worker.execute {
                     val mixed = File(cacheDir, "quick_" + mode.fileName + "_" + System.currentTimeMillis() + ".wav")
                     try {
-                        mixStemsToWav(stems, mode.gains, mixed)
+                        mixStemsToWav(
+                            stems, mode.gains, mixed,
+                            if (mode.guitarEffects) guitarDistortion else 0,
+                            if (mode.guitarEffects) guitarFadeInSeconds * 1000 else 0,
+                            if (mode.guitarEffects) guitarFadeOutSeconds * 1000 else 0
+                        )
                         handler.post {
                             pendingQuickExportTemp = mixed
                             chooseExportFormat(mixed)
@@ -443,7 +450,10 @@ class StemSeparationActivity : AppCompatActivity() {
     }
 
     // Mixes aligned six-stem PCM files without modifying the original stems.
-    private fun mixStemsToWav(files: List<File>, gains: IntArray, output: File) {
+    private fun mixStemsToWav(
+        files: List<File>, gains: IntArray, output: File,
+        guitarDistortion: Int = 0, guitarFadeInMs: Int = 0, guitarFadeOutMs: Int = 0
+    ) {
         if (files.size != 6 || gains.size != 6) throw IOException("Неповний набір доріжок.")
         val inputs = files.map { RandomAccessFile(it, "r") }
         try {
@@ -474,6 +484,10 @@ class StemSeparationActivity : AppCompatActivity() {
             // attenuate the complete mix uniformly instead of hard-clipping peaks.
             val scanBuffers = Array(6) { ByteArray(16 * 1024) }
             var scanRemaining = alignedBytes
+            var scannedBytes = 0L
+            val totalFrames = alignedBytes / 4L
+            val fadeInFrames = guitarFadeInMs.toLong() * sampleRate / 1000L
+            val fadeOutFrames = guitarFadeOutMs.toLong() * sampleRate / 1000L
             var peak = 0f
             while (scanRemaining > 0L) {
                 val count = minOf(scanBuffers[0].size.toLong(), scanRemaining).toInt().let { it - it % 4 }
@@ -485,12 +499,28 @@ class StemSeparationActivity : AppCompatActivity() {
                         if (gains[i] == 0) continue
                         val sample = ((scanBuffers[i][p].toInt() and 255) or
                             (scanBuffers[i][p + 1].toInt() shl 8)).toShort().toInt()
-                        value += sample * gains[i] / 100f
+                        var sampleValue = sample / 32768f
+                        if (i == 4 && gains[i] != 0 && (guitarDistortion > 0 || fadeInFrames > 0L || fadeOutFrames > 0L)) {
+                            val frame = (scannedBytes + p) / 4L
+                            var envelope = 1f
+                            if (fadeInFrames > 0L && frame < fadeInFrames)
+                                envelope *= frame.toFloat() / fadeInFrames.toFloat()
+                            val remainingFrames = totalFrames - frame
+                            if (fadeOutFrames > 0L && remainingFrames < fadeOutFrames)
+                                envelope *= remainingFrames.coerceAtLeast(0L).toFloat() / fadeOutFrames.toFloat()
+                            sampleValue *= envelope
+                            if (guitarDistortion > 0) {
+                                val drive = 1f + guitarDistortion.coerceIn(0, 100) * 0.11f
+                                sampleValue = (kotlin.math.tanh(sampleValue * drive) / kotlin.math.tanh(drive)).coerceIn(-1f, 1f)
+                            }
+                        }
+                        value += sampleValue * 32768f * gains[i] / 100f
                     }
                     peak = maxOf(peak, kotlin.math.abs(value))
                     p += 2
                 }
                 scanRemaining -= count
+                scannedBytes += count
             }
             inputs.forEach { it.seek(44L) }
             val mixGain = if (peak > 32700f) 32700f / peak else 1f
@@ -509,6 +539,7 @@ class StemSeparationActivity : AppCompatActivity() {
                 val buffers = Array(6) { ByteArray(chunkBytes) }
                 val result = ByteArray(chunkBytes)
                 var remaining = alignedBytes
+                var writtenBytes = 0L
                 while (remaining > 0L) {
                     val count = minOf(chunkBytes.toLong(), remaining).toInt().let { it - it % 4 }
                     for (i in inputs.indices) inputs[i].readFully(buffers[i], 0, count)
@@ -518,7 +549,22 @@ class StemSeparationActivity : AppCompatActivity() {
                         for (i in inputs.indices) {
                             if (gains[i] == 0) continue
                             val sample = ((buffers[i][p].toInt() and 255) or (buffers[i][p + 1].toInt() shl 8)).toShort().toInt()
-                            value += sample * gains[i] / 100f
+                            var sampleValue = sample / 32768f
+                            if (i == 4 && gains[i] != 0 && (guitarDistortion > 0 || fadeInFrames > 0L || fadeOutFrames > 0L)) {
+                                val frame = (writtenBytes + p) / 4L
+                                var envelope = 1f
+                                if (fadeInFrames > 0L && frame < fadeInFrames)
+                                    envelope *= frame.toFloat() / fadeInFrames.toFloat()
+                                val remainingFrames = totalFrames - frame
+                                if (fadeOutFrames > 0L && remainingFrames < fadeOutFrames)
+                                    envelope *= remainingFrames.coerceAtLeast(0L).toFloat() / fadeOutFrames.toFloat()
+                                sampleValue *= envelope
+                                if (guitarDistortion > 0) {
+                                    val drive = 1f + guitarDistortion.coerceIn(0, 100) * 0.11f
+                                    sampleValue = (kotlin.math.tanh(sampleValue * drive) / kotlin.math.tanh(drive)).coerceIn(-1f, 1f)
+                                }
+                            }
+                            value += sampleValue * 32768f * gains[i] / 100f
                         }
                         val clipped = (value * mixGain).coerceIn(-32768f, 32767f).toInt().toShort().toInt()
                         result[p] = clipped.toByte()
@@ -527,6 +573,7 @@ class StemSeparationActivity : AppCompatActivity() {
                     }
                     out.write(result, 0, count)
                     remaining -= count
+                    writtenBytes += count
                 }
             }
         } finally {
