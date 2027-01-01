@@ -3,6 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val guitarSpecialistTest = providers.gradleProperty("guitarSpecialistTest").orNull == "true"
+
 android {
     namespace = "com.rockmetalhunter"
     compileSdk = 35
@@ -13,6 +15,10 @@ android {
         targetSdk = 35
         versionCode = 47
         versionName = "1.6.2"
+        if (guitarSpecialistTest) {
+            applicationIdSuffix = ".guitarbeta"
+            versionNameSuffix = "-guitar-beta"
+        }
         externalNativeBuild {
             cmake {
                 cppFlags += "-std=c++17"
