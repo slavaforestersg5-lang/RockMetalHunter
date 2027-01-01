@@ -7,7 +7,6 @@ import java.io.Closeable
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
-import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
 
@@ -29,6 +28,8 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
     private val channels: Int
     private val totalFrames: Long
     private val chunkFrames = 512
+    // Fixed headroom prevents per-sample gain pumping when separated stems overlap.
+    private val mixHeadroom = 0.5f
     private val audioTrack: AudioTrack
     private var worker: Thread? = null
     @Volatile private var playing = false
@@ -128,8 +129,6 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
     private fun mixLoop() {
         val input = Array(6) { ByteArray(chunkFrames * channels * 2) }
         val output = ShortArray(chunkFrames * channels)
-        var limiterGain = 1f
-        val limiterRelease = exp(-1f / (sampleRate * 0.08f))
         try {
             while (!released) {
                 val shouldContinue = synchronized(lock) {
@@ -143,7 +142,6 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
                             audioTrack.flush()
                             wavs.forEach { it.file.seek(it.dataOffset + seek * channels * 2L) }
                             baseFrame = seek
-                            limiterGain = 1f
                             requestedSeek = null
                             if (playing) audioTrack.play()
                         } else if (playing && audioTrack.playState != AudioTrack.PLAYSTATE_PLAYING) {
@@ -191,12 +189,12 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
                         left += leftSample * (1f / 32768f) * levels[stem]
                         right += rightSample * (1f / 32768f) * levels[stem]
                     }
-                    val peak = max(kotlin.math.abs(left), kotlin.math.abs(right))
-                    val targetGain = if (peak > 0.98f) 0.98f / peak else 1f
-                    limiterGain = if (targetGain < limiterGain) targetGain
-                        else 1f - (1f - limiterGain) * limiterRelease
-                    val outLeft = (left * limiterGain).coerceIn(-1f, 0.9999695f)
-                    val outRight = (right * limiterGain).coerceIn(-1f, 0.9999695f)
+                    // Do not dynamically reduce and restore gain per sample: that causes
+                    // audible pumping ("sound fades in and out") in a full-stem mix.
+                    // A fixed -6 dB headroom keeps the mix level stable; clamp is only a
+                    // final safety net for unusually correlated/overloaded stem material.
+                    val outLeft = (left * mixHeadroom).coerceIn(-1f, 0.9999695f)
+                    val outRight = (right * mixHeadroom).coerceIn(-1f, 0.9999695f)
                     output[sampleOffset] = (outLeft * 32768f).toInt().toShort()
                     output[sampleOffset + 1] = (outRight * 32768f).toInt().toShort()
                 }
