@@ -1,7 +1,7 @@
 name: Android APK
 on:
   push:
-    branches: [ "main", "feature/artist-info-and-lyrics", "feature/audio-track-editor-2027-01-01", "fix/stem-mix-stable-level-2027-01-01", "fix/stem-lookahead-limiter-transitions-2027-01-01" ]
+    branches: [ "main", "feature/artist-info-and-lyrics", "feature/audio-track-editor-2027-01-01", "fix/stem-mix-stable-level-2027-01-01", "fix/stem-lookahead-limiter-transitions-2027-01-01", "fix/stem-static-headroom-2027-01-01" ]
   workflow_dispatch:
 jobs:
   build:

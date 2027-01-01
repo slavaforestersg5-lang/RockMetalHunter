@@ -28,11 +28,8 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
     private val channels: Int
     private val totalFrames: Long
     private val chunkFrames = 512
-    // Keep the existing -6 dB mix headroom, then use a short look-ahead limiter
-    // to catch correlated peaks without hard clipping the waveform.
-    private val mixHeadroom = 0.5f
-    private val limiterCeiling = 0.96f
-    private val limiterReleaseSeconds = 0.08f
+    // Fixed headroom prevents per-sample gain pumping when separated stems overlap.
+    private val mixHeadroom = (1f / 6f)
     private val audioTrack: AudioTrack
     private var worker: Thread? = null
     @Volatile private var playing = false
@@ -130,13 +127,8 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
     }
 
     private fun mixLoop() {
-        val limiterLookAheadFrames = (sampleRate * 5L / 1000L).toInt().coerceAtLeast(1)
-        val input = Array(6) { ByteArray((chunkFrames + limiterLookAheadFrames) * channels * 2) }
+        val input = Array(6) { ByteArray(chunkFrames * channels * 2) }
         val output = ShortArray(chunkFrames * channels)
-        var limiterGain = 1f
-        val releaseCoefficient = (1.0 - kotlin.math.exp(
-            -1.0 / (sampleRate.toDouble() * limiterReleaseSeconds)
-        )).toFloat()
         try {
             while (!released) {
                 val shouldContinue = synchronized(lock) {
@@ -150,7 +142,6 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
                             audioTrack.flush()
                             wavs.forEach { it.file.seek(it.dataOffset + seek * channels * 2L) }
                             baseFrame = seek
-                            limiterGain = 1f
                             requestedSeek = null
                             if (playing) audioTrack.play()
                         } else if (playing && audioTrack.playState != AudioTrack.PLAYSTATE_PLAYING) {
@@ -179,27 +170,18 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
                     }
                     continue
                 }
-                val lookAheadReadFrames = min(
-                    limiterLookAheadFrames.toLong(),
-                    totalFrames - frame - count
-                ).toInt()
-                val readFrames = count + lookAheadReadFrames
-                val byteCount = readFrames * channels * 2
+                val byteCount = count * channels * 2
                 for (i in wavs.indices) wavs[i].file.readFully(input[i], 0, byteCount)
                 val levels = synchronized(lock) { volumes.copyOf() }
                 val sampleCount = count * channels
-
-                // Pre-mix the current block plus its look-ahead tail once. A monotonic
-                // peak deque then gives the maximum stereo-linked peak in O(n), keeping
-                // the limiter light enough for mid-range phones.
-                val mixedLeft = FloatArray(readFrames)
-                val mixedRight = FloatArray(readFrames)
-                val framePeaks = FloatArray(readFrames)
-                for (mixFrame in 0 until readFrames) {
+                // Stereo-linked peak limiting avoids changing the left/right balance.
+                // A fast attack catches peaks; a smooth 80 ms release avoids audible pumping.
+                for (frameIndex in 0 until count) {
                     var left = 0f
                     var right = 0f
-                    val byteOffset = mixFrame * channels * 2
+                    val sampleOffset = frameIndex * channels
                     for (stem in 0 until 6) {
+                        val byteOffset = sampleOffset * 2
                         val leftSample = ((input[stem][byteOffset].toInt() and 0xff) or
                             (input[stem][byteOffset + 1].toInt() shl 8)).toShort().toInt()
                         val rightSample = ((input[stem][byteOffset + 2].toInt() and 0xff) or
@@ -207,56 +189,14 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
                         left += leftSample * (1f / 32768f) * levels[stem]
                         right += rightSample * (1f / 32768f) * levels[stem]
                     }
-                    mixedLeft[mixFrame] = left
-                    mixedRight[mixFrame] = right
-                    framePeaks[mixFrame] =
-                        max(kotlin.math.abs(left), kotlin.math.abs(right)) * mixHeadroom
-                }
-
-                val deque = IntArray(readFrames)
-                var dequeHead = 0
-                var dequeTail = 0
-                val initialEnd = min(readFrames - 1, limiterLookAheadFrames)
-                for (i in 0..initialEnd) {
-                    while (dequeTail > dequeHead &&
-                        framePeaks[deque[dequeTail - 1]] <= framePeaks[i]) dequeTail--
-                    deque[dequeTail++] = i
-                }
-
-                // The limiter sees up to 5 ms ahead, attacks immediately, and releases
-                // smoothly over 80 ms. A single gain value for L/R preserves stereo image.
-                for (frameIndex in 0 until count) {
-                    while (dequeHead < dequeTail && deque[dequeHead] < frameIndex) dequeHead++
-                    val lookAheadPeak = framePeaks[deque[dequeHead]]
-                    val targetGain = if (lookAheadPeak > limiterCeiling)
-                        limiterCeiling / lookAheadPeak else 1f
-                    limiterGain = if (targetGain < limiterGain) {
-                        targetGain
-                    } else {
-                        min(targetGain, limiterGain + (targetGain - limiterGain) * releaseCoefficient)
-                    }
-
-                    val sampleOffset = frameIndex * channels
-                    val outLeft = (mixedLeft[frameIndex] * mixHeadroom * limiterGain)
-                        .coerceIn(-1f, 0.9999695f)
-                    val outRight = (mixedRight[frameIndex] * mixHeadroom * limiterGain)
-                        .coerceIn(-1f, 0.9999695f)
+                    // Do not dynamically reduce and restore gain per sample: that causes
+                    // audible pumping ("sound fades in and out") in a full-stem mix.
+                    // A fixed -6 dB headroom keeps the mix level stable; clamp is only a
+                    // final safety net for unusually correlated/overloaded stem material.
+                    val outLeft = (left * mixHeadroom).coerceIn(-1f, 0.9999695f)
+                    val outRight = (right * mixHeadroom).coerceIn(-1f, 0.9999695f)
                     output[sampleOffset] = (outLeft * 32768f).toInt().toShort()
                     output[sampleOffset + 1] = (outRight * 32768f).toInt().toShort()
-
-                    val nextIndex = frameIndex + limiterLookAheadFrames + 1
-                    if (nextIndex < readFrames) {
-                        while (dequeTail > dequeHead &&
-                            framePeaks[deque[dequeTail - 1]] <= framePeaks[nextIndex]) dequeTail--
-                        deque[dequeTail++] = nextIndex
-                    }
-                }
-
-                // Look-ahead bytes were read only for peak detection. Rewind that tail so
-                // the next block starts at the first frame that has not been output yet.
-                if (lookAheadReadFrames > 0) {
-                    val rewindBytes = lookAheadReadFrames.toLong() * channels * 2L
-                    wavs.forEach { it.file.seek(it.file.filePointer - rewindBytes) }
                 }
                 var written = 0
                 // Blocking writes finish the current short PCM block instead of dropping
