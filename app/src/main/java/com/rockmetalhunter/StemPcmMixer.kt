@@ -24,9 +24,6 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
     private val wavs: List<Wav>
     private val lock = Object()
     private val volumes = FloatArray(6) { 1f }
-    @Volatile private var guitarDistortion = 0
-    @Volatile private var guitarFadeInMs = 0
-    @Volatile private var guitarFadeOutMs = 0
     private val sampleRate: Int
     private val channels: Int
     private val totalFrames: Long
@@ -100,12 +97,6 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
     fun setVolume(index: Int, value: Int) {
         if (index !in 0..5) return
         synchronized(lock) { volumes[index] = value.coerceIn(0, 100) / 100f }
-    }
-
-    fun setGuitarEffects(distortion: Int, fadeInMs: Int, fadeOutMs: Int) {
-        guitarDistortion = distortion.coerceIn(0, 100)
-        guitarFadeInMs = fadeInMs.coerceIn(0, 10_000)
-        guitarFadeOutMs = fadeOutMs.coerceIn(0, 10_000)
     }
 
     fun play() {
@@ -182,12 +173,8 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
                 val byteCount = count * channels * 2
                 for (i in wavs.indices) wavs[i].file.readFully(input[i], 0, byteCount)
                 val levels = synchronized(lock) { volumes.copyOf() }
-                val distortion = guitarDistortion
-                val fadeInFrames = guitarFadeInMs.toLong() * sampleRate / 1000L
-                val fadeOutFrames = guitarFadeOutMs.toLong() * sampleRate / 1000L
                 val sampleCount = count * channels
-                // Stereo-linked peak limiting avoids changing the left/right balance.
-                // A fast attack catches peaks; a smooth 80 ms release avoids audible pumping.
+                // Apply only the user-selected stem gains; no guitar DSP or dynamic limiter is used.
                 for (frameIndex in 0 until count) {
                     var left = 0f
                     var right = 0f
@@ -198,25 +185,8 @@ internal class StemPcmMixer(files: List<File>) : Closeable {
                             (input[stem][byteOffset + 1].toInt() shl 8)).toShort().toInt()
                         val rightSample = ((input[stem][byteOffset + 2].toInt() and 0xff) or
                             (input[stem][byteOffset + 3].toInt() shl 8)).toShort().toInt()
-                        var leftValue = leftSample * (1f / 32768f)
-                        var rightValue = rightSample * (1f / 32768f)
-                        if (stem == 4) {
-                            val absoluteFrame = frame + frameIndex
-                            var envelope = 1f
-                            if (fadeInFrames > 0L && absoluteFrame < fadeInFrames)
-                                envelope *= absoluteFrame.toFloat() / fadeInFrames.toFloat()
-                            val framesRemaining = totalFrames - absoluteFrame
-                            if (fadeOutFrames > 0L && framesRemaining < fadeOutFrames)
-                                envelope *= framesRemaining.coerceAtLeast(0L).toFloat() / fadeOutFrames.toFloat()
-                            leftValue *= envelope
-                            rightValue *= envelope
-                            if (distortion > 0) {
-                                val drive = 1f + distortion * 0.11f
-                                val normalizer = kotlin.math.tanh(drive)
-                                leftValue = (kotlin.math.tanh(leftValue * drive) / normalizer).coerceIn(-1f, 1f)
-                                rightValue = (kotlin.math.tanh(rightValue * drive) / normalizer).coerceIn(-1f, 1f)
-                            }
-                        }
+                        val leftValue = leftSample * (1f / 32768f)
+                        val rightValue = rightSample * (1f / 32768f)
                         left += leftValue * levels[stem]
                         right += rightValue * levels[stem]
                     }

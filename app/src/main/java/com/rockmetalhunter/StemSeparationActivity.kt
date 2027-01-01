@@ -34,9 +34,6 @@ class StemSeparationActivity : AppCompatActivity() {
     private var mixer: StemPcmMixer? = null
     private val levels = IntArray(6) { 100 }
     private var soloPreviewIndex: Int? = null
-    private var guitarDistortion = 0
-    private var guitarFadeInSeconds = 0
-    private var guitarFadeOutSeconds = 0
     private var sourceUri: Uri? = null
     private var nativeEngineTouched = false
     private var sourceName = "Аудіофайл"
@@ -178,23 +175,6 @@ class StemSeparationActivity : AppCompatActivity() {
             bars.add(bar)
             content.addView(bar)
         }
-        content.addView(section("ЕФЕКТИ ДОРІЖКИ «ГІТАРА»"))
-        addGuitarEffectControl(content, "Спотворення (Distortion)", 100, guitarDistortion, "%") {
-            guitarDistortion = it
-            mixer?.setGuitarEffects(guitarDistortion, guitarFadeInSeconds * 1000, guitarFadeOutSeconds * 1000)
-        }
-        addGuitarEffectControl(content, "Наростання (Fade In)", 10, guitarFadeInSeconds, " с") {
-            guitarFadeInSeconds = it
-            mixer?.setGuitarEffects(guitarDistortion, guitarFadeInSeconds * 1000, guitarFadeOutSeconds * 1000)
-        }
-        addGuitarEffectControl(content, "Затухання (Fade Out)", 10, guitarFadeOutSeconds, " с") {
-            guitarFadeOutSeconds = it
-            mixer?.setGuitarEffects(guitarDistortion, guitarFadeInSeconds * 1000, guitarFadeOutSeconds * 1000)
-        }
-        content.addView(TextView(this).apply {
-            text = "Ефекти впливають лише на гітару під час прослуховування мікшу. Початковий WAV-файл не змінюється."
-            textSize = 10f; setTextColor(0xFF9CB9CA.toInt()); setPadding(0, dp(5), 0, dp(8))
-        })
         content.addView(section("ПРОСЛУХОВУВАННЯ МІКШУ"))
         playButton = makeButton("▶  СЛУХАТИ") { togglePlayback() }.apply { isEnabled = false }
         content.addView(playButton, LinearLayout.LayoutParams(-1, dp(44)))
@@ -217,36 +197,6 @@ class StemSeparationActivity : AppCompatActivity() {
         scroll.addView(content)
         root.addView(scroll, LinearLayout.LayoutParams(-1, 0, 1f))
         setContentView(root)
-    }
-
-    private fun addGuitarEffectControl(
-        container: LinearLayout,
-        title: String,
-        maxValue: Int,
-        initialValue: Int,
-        suffix: String,
-        onChanged: (Int) -> Unit
-    ) {
-        val label = TextView(this).apply {
-            text = "$title: $initialValue$suffix"
-            textSize = 12f
-            setTextColor(0xFFEAF7FF.toInt())
-        }
-        val control = SeekBar(this).apply {
-            max = maxValue
-            progress = initialValue
-            progressTintList = android.content.res.ColorStateList.valueOf(0xFF20D5E8.toInt())
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: SeekBar?, value: Int, fromUser: Boolean) {
-                    label.text = "$title: $value$suffix"
-                    onChanged(value)
-                }
-                override fun onStartTrackingTouch(seekBar: SeekBar?) = Unit
-                override fun onStopTrackingTouch(seekBar: SeekBar?) = Unit
-            })
-        }
-        container.addView(label)
-        container.addView(control)
     }
 
     private fun section(textValue: String) = TextView(this).apply {
@@ -337,11 +287,22 @@ class StemSeparationActivity : AppCompatActivity() {
                     NativeEngine.ProgressListener { f, stage -> setProgress(0.63f + f * 0.36f, "Розділення: " + stage); true })
                 prepared.delete()
                 if (STEMS.any { !File(output, it + ".wav").exists() }) throw IOException("Створено не всі доріжки.")
+                val stemDiagnostics = try {
+                    analyzeSeparatedStems(output)
+                } catch (diagnosticError: Exception) {
+                    "Діагностика WAV не завершилась: ${diagnosticError.message ?: "невідома помилка"}"
+                }
                 handler.post {
                     try {
                         createPlayers(output)
                         setProgress(1f, "Готово • " + engineInfo)
-                        status?.text = "Усі шість доріжок готові. Спільний PCM-мікшер синхронізує їхнє відтворення."
+                        status?.text = "Доріжки створені Demucs. Піковий рівень / RMS / кліпінг кожної WAV-доріжки:\n" + stemDiagnostics +
+                            "\n\nПрослухайте «ОКРЕМО» для кожної доріжки. Якщо спотворення є вже окремо — дефект на виході розділення; якщо лише в мікші — проблема змішування."
+                    } catch (e: Exception) {
+                        status?.text = "Доріжки збережено, але мікшер не запустився: " + (e.message ?: "помилка")
+                    }
+                    startButton?.isEnabled = true
+                }
                     } catch (e: Exception) {
                         status?.text = "Доріжки збережено, але мікшер не запустився: " + (e.message ?: "помилка")
                     }
@@ -402,13 +363,11 @@ class StemSeparationActivity : AppCompatActivity() {
         val title: String,
         val fileName: String,
         val gains: IntArray,
-        val guitarEffects: Boolean = false
     )
 
     private fun quickExportModes() = listOf(
         QuickExportMode("Лише вокал", "Vocal", intArrayOf(0, 0, 0, 100, 0, 0)),
         QuickExportMode("Лише гітара", "Guitar", intArrayOf(0, 0, 0, 0, 100, 0)),
-        QuickExportMode("Гітара з ефектами", "Guitar_Effects", intArrayOf(0, 0, 0, 0, 100, 0), true),
         QuickExportMode("Лише ударні", "Drums", intArrayOf(100, 0, 0, 0, 0, 0)),
         QuickExportMode("Без вокалу", "Instrumental", intArrayOf(100, 100, 100, 0, 100, 100))
     )
@@ -429,12 +388,7 @@ class StemSeparationActivity : AppCompatActivity() {
                 worker.execute {
                     val mixed = File(cacheDir, "quick_" + mode.fileName + "_" + System.currentTimeMillis() + ".wav")
                     try {
-                        mixStemsToWav(
-                            stems, mode.gains, mixed,
-                            if (mode.guitarEffects) guitarDistortion else 0,
-                            if (mode.guitarEffects) guitarFadeInSeconds * 1000 else 0,
-                            if (mode.guitarEffects) guitarFadeOutSeconds * 1000 else 0
-                        )
+                        mixStemsToWav(stems, mode.gains, mixed)
                         handler.post {
                             pendingQuickExportTemp = mixed
                             chooseExportFormat(mixed)
@@ -450,10 +404,7 @@ class StemSeparationActivity : AppCompatActivity() {
     }
 
     // Mixes aligned six-stem PCM files without modifying the original stems.
-    private fun mixStemsToWav(
-        files: List<File>, gains: IntArray, output: File,
-        guitarDistortion: Int = 0, guitarFadeInMs: Int = 0, guitarFadeOutMs: Int = 0
-    ) {
+    private fun mixStemsToWav(files: List<File>, gains: IntArray, output: File) {
         if (files.size != 6 || gains.size != 6) throw IOException("Неповний набір доріжок.")
         val inputs = files.map { RandomAccessFile(it, "r") }
         try {
@@ -484,10 +435,6 @@ class StemSeparationActivity : AppCompatActivity() {
             // attenuate the complete mix uniformly instead of hard-clipping peaks.
             val scanBuffers = Array(6) { ByteArray(16 * 1024) }
             var scanRemaining = alignedBytes
-            var scannedBytes = 0L
-            val totalFrames = alignedBytes / 4L
-            val fadeInFrames = guitarFadeInMs.toLong() * sampleRate / 1000L
-            val fadeOutFrames = guitarFadeOutMs.toLong() * sampleRate / 1000L
             var peak = 0f
             while (scanRemaining > 0L) {
                 val count = minOf(scanBuffers[0].size.toLong(), scanRemaining).toInt().let { it - it % 4 }
@@ -499,28 +446,12 @@ class StemSeparationActivity : AppCompatActivity() {
                         if (gains[i] == 0) continue
                         val sample = ((scanBuffers[i][p].toInt() and 255) or
                             (scanBuffers[i][p + 1].toInt() shl 8)).toShort().toInt()
-                        var sampleValue = sample / 32768f
-                        if (i == 4 && gains[i] != 0 && (guitarDistortion > 0 || fadeInFrames > 0L || fadeOutFrames > 0L)) {
-                            val frame = (scannedBytes + p) / 4L
-                            var envelope = 1f
-                            if (fadeInFrames > 0L && frame < fadeInFrames)
-                                envelope *= frame.toFloat() / fadeInFrames.toFloat()
-                            val remainingFrames = totalFrames - frame
-                            if (fadeOutFrames > 0L && remainingFrames < fadeOutFrames)
-                                envelope *= remainingFrames.coerceAtLeast(0L).toFloat() / fadeOutFrames.toFloat()
-                            sampleValue *= envelope
-                            if (guitarDistortion > 0) {
-                                val drive = 1f + guitarDistortion.coerceIn(0, 100) * 0.11f
-                                sampleValue = (kotlin.math.tanh(sampleValue * drive) / kotlin.math.tanh(drive)).coerceIn(-1f, 1f)
-                            }
-                        }
-                        value += sampleValue * 32768f * gains[i] / 100f
+                        value += sample * gains[i] / 100f
                     }
                     peak = maxOf(peak, kotlin.math.abs(value))
                     p += 2
                 }
                 scanRemaining -= count
-                scannedBytes += count
             }
             inputs.forEach { it.seek(44L) }
             val mixGain = if (peak > 32700f) 32700f / peak else 1f
@@ -539,7 +470,6 @@ class StemSeparationActivity : AppCompatActivity() {
                 val buffers = Array(6) { ByteArray(chunkBytes) }
                 val result = ByteArray(chunkBytes)
                 var remaining = alignedBytes
-                var writtenBytes = 0L
                 while (remaining > 0L) {
                     val count = minOf(chunkBytes.toLong(), remaining).toInt().let { it - it % 4 }
                     for (i in inputs.indices) inputs[i].readFully(buffers[i], 0, count)
@@ -549,22 +479,7 @@ class StemSeparationActivity : AppCompatActivity() {
                         for (i in inputs.indices) {
                             if (gains[i] == 0) continue
                             val sample = ((buffers[i][p].toInt() and 255) or (buffers[i][p + 1].toInt() shl 8)).toShort().toInt()
-                            var sampleValue = sample / 32768f
-                            if (i == 4 && gains[i] != 0 && (guitarDistortion > 0 || fadeInFrames > 0L || fadeOutFrames > 0L)) {
-                                val frame = (writtenBytes + p) / 4L
-                                var envelope = 1f
-                                if (fadeInFrames > 0L && frame < fadeInFrames)
-                                    envelope *= frame.toFloat() / fadeInFrames.toFloat()
-                                val remainingFrames = totalFrames - frame
-                                if (fadeOutFrames > 0L && remainingFrames < fadeOutFrames)
-                                    envelope *= remainingFrames.coerceAtLeast(0L).toFloat() / fadeOutFrames.toFloat()
-                                sampleValue *= envelope
-                                if (guitarDistortion > 0) {
-                                    val drive = 1f + guitarDistortion.coerceIn(0, 100) * 0.11f
-                                    sampleValue = (kotlin.math.tanh(sampleValue * drive) / kotlin.math.tanh(drive)).coerceIn(-1f, 1f)
-                                }
-                            }
-                            value += sampleValue * 32768f * gains[i] / 100f
+                            value += sample * gains[i] / 100f
                         }
                         val clipped = (value * mixGain).coerceIn(-32768f, 32767f).toInt().toShort().toInt()
                         result[p] = clipped.toByte()
@@ -573,7 +488,6 @@ class StemSeparationActivity : AppCompatActivity() {
                     }
                     out.write(result, 0, count)
                     remaining -= count
-                    writtenBytes += count
                 }
             }
         } finally {
@@ -1057,6 +971,55 @@ class StemSeparationActivity : AppCompatActivity() {
             try { decoder?.release() } catch (_: Exception) { }
             extractor.release(); stream.close()
         }
+    }
+
+    private fun analyzeSeparatedStems(directory: File): String {
+        return STEMS.mapIndexed { index, stem ->
+            val file = File(directory, "$stem.wav")
+            RandomAccessFile(file, "r").use { input ->
+                val header = ByteArray(44)
+                input.readFully(header)
+                val h = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
+                if (String(header, 0, 4, Charsets.US_ASCII) != "RIFF" ||
+                    String(header, 8, 4, Charsets.US_ASCII) != "WAVE" ||
+                    h.getShort(20).toInt() != 1 || h.getShort(22).toInt() != 2 ||
+                    h.getShort(34).toInt() != 16 || String(header, 36, 4, Charsets.US_ASCII) != "data") {
+                    throw IOException("Непідтримуваний WAV: ${file.name}")
+                }
+                val dataBytes = (h.getInt(40).toLong() and 0xffffffffL)
+                    .coerceAtMost((input.length() - 44L).coerceAtLeast(0L))
+                val samples = dataBytes / 2L
+                if (samples <= 0L) throw IOException("Порожня доріжка: ${file.name}")
+                input.seek(44L)
+                val buffer = ByteArray(16 * 1024)
+                var remaining = samples * 2L
+                var peak = 0L
+                var clipped = 0L
+                var sumSquares = 0.0
+                while (remaining >= 2L) {
+                    val count = minOf(buffer.size.toLong(), remaining).toInt().let { it - it % 2 }
+                    input.readFully(buffer, 0, count)
+                    var p = 0
+                    while (p < count) {
+                        val sample = ((buffer[p].toInt() and 255) or (buffer[p + 1].toInt() shl 8)).toShort().toInt()
+                        val magnitude = kotlin.math.abs(sample.toLong())
+                        if (magnitude > peak) peak = magnitude
+                        if (magnitude >= 32760L) clipped++
+                        val normalized = sample / 32768.0
+                        sumSquares += normalized * normalized
+                        p += 2
+                    }
+                    remaining -= count
+                }
+                val rms = kotlin.math.sqrt(sumSquares / samples.toDouble()).coerceAtLeast(1e-12)
+                val peakDb = 20.0 * kotlin.math.log10((peak / 32768.0).coerceAtLeast(1e-12))
+                val rmsDb = 20.0 * kotlin.math.log10(rms)
+                val clipPercent = clipped * 100.0 / samples.toDouble()
+                "${LABELS[index]}: peak ${String.format(java.util.Locale.US, "%.1f", peakDb)} dBFS, " +
+                    "RMS ${String.format(java.util.Locale.US, "%.1f", rmsDb)} dBFS, " +
+                    "біля межі PCM16: ${String.format(java.util.Locale.US, "%.3f", clipPercent)}%"
+            }
+        }.joinToString("\n")
     }
 
     private fun createPlayers(directory: File) {
