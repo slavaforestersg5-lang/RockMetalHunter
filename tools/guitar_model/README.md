@@ -39,17 +39,21 @@ python tools/guitar_model/convert_checkpoint.py \
 ```
 
 The reference comparison is strongly recommended and should be treated as
-mandatory before using the output in the Android app. The script refuses to
-overwrite an existing output and rejects unsupported tensor types, invalid
-values, missing state dictionaries, or mismatched tensor layouts.
+mandatory before using the output in the Android app. The converter also writes
+the native engine's six-source `args` metadata (including `piano`); without it,
+the pinned native loader can misclassify the file as a four-source model. The
+script refuses to overwrite an existing output and rejects unsupported tensor
+types, invalid values, missing state dictionaries, or mismatched tensor layouts.
 
 ## Important status
 
 This is only the first compatibility gate. A successful conversion does not
 prove that the C++ engine will load the fine-tuned weights or that guitar
-quality improves on metal recordings. The converted file must next be tested
-with the pinned native engine and then compared against the stock model on
-identical audio. The standard model remains the fallback.
+quality improves on metal recordings. The converted file must pass a real load-and-separate test in the pinned native
+engine and then be compared against the stock model on identical audio. The
+Android test build keeps the stock guitar stem as A and writes the specialist
+model's guitar stem as B; model switching releases the previous native model
+before allocating the next one to limit peak memory. The standard model remains the fallback.
 
 The model card reports a modest average improvement on its 24-track
 MoisesDB validation split and explicitly notes that extreme high-gain metal
