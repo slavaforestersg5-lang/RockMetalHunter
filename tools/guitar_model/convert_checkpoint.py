@@ -50,8 +50,6 @@ def load_checkpoint(path: Path) -> dict[str, torch.Tensor]:
             raise ValueError(f"Non-finite values found in tensor: {name}")
         converted[target_name] = value.detach().cpu().contiguous()
 
-    if not any("guitar" in key.lower() for key in converted):
-        raise ValueError("No guitar-related tensors found; refusing to convert.")
     return converted
 
 
