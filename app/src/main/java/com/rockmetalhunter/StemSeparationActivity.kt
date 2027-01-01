@@ -179,7 +179,7 @@ class StemSeparationActivity : AppCompatActivity() {
             content.addView(bar)
         }
         content.addView(section("ЕФЕКТИ ДОРІЖКИ «ГІТАРА»"))
-        addGuitarEffectControl(content, "Іскаження (Distortion)", 100, guitarDistortion, "%") {
+        addGuitarEffectControl(content, "Спотворення (Distortion)", 100, guitarDistortion, "%") {
             guitarDistortion = it
             mixer?.setGuitarEffects(guitarDistortion, guitarFadeInSeconds * 1000, guitarFadeOutSeconds * 1000)
         }
