@@ -2800,6 +2800,11 @@ class MainActivity : AppCompatActivity() {
             addCategory(android.content.Intent.CATEGORY_OPENABLE)
             type = "audio/*"
             putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE, true)
+            addFlags(
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                    android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
+                    android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
+            )
         }
         try { startActivityForResult(intent, AUDIO_PICK_REQUEST) }
         catch (_: Exception) { Toast.makeText(this, "Не вдалося відкрити вибір файлів", Toast.LENGTH_SHORT).show() }
@@ -3508,8 +3513,11 @@ class MainActivity : AppCompatActivity() {
         var added = 0
         uris.forEach { uri ->
             try {
-                val flags = data.flags and (android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                contentResolver.takePersistableUriPermission(uri, flags and android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                val flags = data.flags and (
+                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                        android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    )
+                contentResolver.takePersistableUriPermission(uri, flags)
             } catch (_: Exception) { }
             val key = "local:$uri"
             if (!localLibrary.containsKey(key)) {
@@ -3658,11 +3666,61 @@ class MainActivity : AppCompatActivity() {
                     .put("album", albumValue)
                     .put("year", yearValue)
                 all.put(track.id, edit)
-                getSharedPreferences("rockmetal", MODE_PRIVATE).edit()
-                    .putString("manual_track_edits", all.toString()).apply()
-                refreshTrackListsAfterEdit(track.id)
-                dialog.dismiss()
-                Toast.makeText(this, "Дані треку збережено", Toast.LENGTH_SHORT).show()
+                val persisted = getSharedPreferences("rockmetal", MODE_PRIVATE).edit()
+                    .putString("manual_track_edits", all.toString()).commit()
+                if (!persisted) {
+                    Toast.makeText(this, "Не вдалося зберегти дані в додатку", Toast.LENGTH_LONG).show()
+                    return@setOnClickListener
+                }
+
+                val localUri = if (track.id.startsWith("local:")) Uri.parse(track.preview) else null
+                val mime = localUri?.let { try { contentResolver.getType(it).orEmpty() } catch (_: Exception) { "" } }.orEmpty()
+                val displayName = localUri?.let { uri ->
+                    try {
+                        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                            if (cursor.moveToFirst()) cursor.getString(0).orEmpty() else ""
+                        }.orEmpty()
+                    } catch (_: Exception) { "" }
+                }.orEmpty()
+                val isMp3 = localUri != null && (
+                    displayName.endsWith(".mp3", true) || mime.equals("audio/mpeg", true)
+                )
+                val artworkValue = manualTrackEdits().optJSONObject(track.id)?.optString("artwork", "").orEmpty()
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled = false
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).text = "ЗБЕРІГАЮ…"
+
+                Thread({
+                    var fileWriteError = ""
+                    if (isMp3 && localUri != null) {
+                        try {
+                            Id3MetadataWriter.write(
+                                resolver = contentResolver,
+                                uri = localUri,
+                                cacheDir = cacheDir,
+                                title = titleValue,
+                                artist = artistValue,
+                                album = albumValue,
+                                year = yearValue,
+                                externalId = idValue,
+                                artworkUri = artworkValue.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+                            )
+                        } catch (error: Exception) {
+                            fileWriteError = error.localizedMessage ?: "Помилка запису ID3"
+                        }
+                    }
+                    runOnUiThread {
+                        if (isDestroyed) return@runOnUiThread
+                        refreshTrackListsAfterEdit(track.id)
+                        dialog.dismiss()
+                        val message = when {
+                            isMp3 && fileWriteError.isBlank() -> "ID3-теги записано у MP3-файл"
+                            isMp3 -> "Зміни збережено в додатку, але MP3 не змінено: $fileWriteError"
+                            localUri != null -> "Зміни збережено в додатку. Запис ID3 доступний для MP3."
+                            else -> "Дані треку збережено в додатку"
+                        }
+                        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                    }
+                }, "save-track-metadata").start()
             }
         }
         dialog.show()
@@ -3711,7 +3769,7 @@ class MainActivity : AppCompatActivity() {
                 val saved = Track(item.getString("id"), item.getString("name"), item.getString("artist"), item.getString("preview"), item.optString("artwork", ""), item.optString("album", ""))
                 // Do not reuse potentially mismatched artwork saved by older versions.
                 val track = if (saved.id.startsWith("local:")) saved.copy(artwork = "") else saved
-                localLibrary[track.id] = track
+                localLibrary[track.id] = withManualTrackEdits(track)
             }
         } catch (_: Exception) { localLibrary.clear() }
     }
@@ -3732,7 +3790,7 @@ class MainActivity : AppCompatActivity() {
                         artist = metadata.artist.ifBlank { saved.artist }
                     )
                 } catch (_: Exception) { saved.copy(artwork = "") }
-                refreshed.add(fresh)
+                refreshed.add(withManualTrackEdits(fresh))
             }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
