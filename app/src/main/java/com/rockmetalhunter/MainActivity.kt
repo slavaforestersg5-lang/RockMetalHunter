@@ -27,6 +27,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.ListenableFuture
@@ -53,6 +54,7 @@ private data class PlayerSkin(
     val text: Int, val muted: Int
 )
 
+@OptIn(UnstableApi::class)
 class MainActivity : AppCompatActivity() {
     private val skins = listOf(
         PlayerSkin("Metal Inferno", 0xFF120907.toInt(), 0xFF54200F.toInt(), 0xFF160A08.toInt(), 0xFFFF6333.toInt(), 0xFFFFB04A.toInt(), 0xFF32150F.toInt(), 0xFFB94A27.toInt(), 0xFFFFF1E8.toInt(), 0xFFD2A99A.toInt()),
@@ -91,6 +93,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var shuffleButton: Button
     private lateinit var repeatButton: Button
     private lateinit var coverImage: ImageView
+    @OptIn(UnstableApi::class) private lateinit var embeddedVideoView: EmbeddedVideoView
     private lateinit var coverViewport: FrameLayout
     private var coverExpandedHeightPx: Int = 0
     private var coverHeightAnimator: android.animation.ValueAnimator? = null
@@ -154,6 +157,7 @@ class MainActivity : AppCompatActivity() {
     // Local audio tags are refreshed lazily; never scan every file on the startup UI thread.
     private var localLibraryMetadataRefreshStarted = false
     private val AUDIO_PICK_REQUEST = 4102
+    private val VIDEO_PICK_REQUEST = 4107
     private val FOLDER_PICK_REQUEST = 4106
     private val STEM_SEPARATION_REQUEST = 4103
     private val TRACK_ARTWORK_PICK_REQUEST = 4104
@@ -614,6 +618,8 @@ class MainActivity : AppCompatActivity() {
         playerPanel.addView(infoLyricsRow, LinearLayout.LayoutParams(-1, dp(34)).apply {
             leftMargin = dp(2); rightMargin = dp(2); bottomMargin = dp(1)
         })
+        embeddedVideoView = EmbeddedVideoView(this).apply { visibility = View.GONE; setBackgroundColor(Color.BLACK) }
+        playerPanel.addView(embeddedVideoView, LinearLayout.LayoutParams(-1, 0, 1f).apply { leftMargin = dp(8); rightMargin = dp(8); topMargin = dp(2); bottomMargin = dp(2) })
         val timeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
@@ -715,7 +721,11 @@ class MainActivity : AppCompatActivity() {
         playerControls.addView(playPauseButton, LinearLayout.LayoutParams(dp(68), dp(68)))
         playerControls.addView(nextButton, LinearLayout.LayoutParams(dp(50), dp(50)).apply { leftMargin = dp(7) })
         playerControls.addView(repeatButton, LinearLayout.LayoutParams(dp(36), dp(36)).apply { leftMargin = dp(5) })
-        playerPanel.addView(playerControls)
+        playerPanel.removeView(playerControls)
+        playerPanel.addView(playerControls, playerPanel.indexOfChild(infoLyricsRow))
+        playerPanel.removeView(timeRow)
+        playerPanel.addView(timeRow)
+        controlsSpacer.visibility = View.GONE
         // Let the player panel use the remaining viewport height.
         mainPage.addView(playerPanel, LinearLayout.LayoutParams(-1, 0, 1f).apply {
             // Add clear breathing room between the search row and the main player frame.
@@ -976,6 +986,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 try {
                     controller = future.get()
+                    if (::embeddedVideoView.isInitialized) embeddedVideoView.setPlayer(controller)
                     restoreSavedEqualizerSettings()
                     restoreMonoOutputMode()
                     if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
@@ -1035,6 +1046,10 @@ class MainActivity : AppCompatActivity() {
         val fallbackTitle = item.mediaMetadata.title?.toString().orEmpty().ifBlank { "невідомий трек" }
         val fallbackArtist = item.mediaMetadata.artist?.toString().orEmpty()
         if (isRadioItem(item)) {
+            if (::embeddedVideoView.isInitialized) { embeddedVideoView.visibility = View.GONE; embeddedVideoView.setPlayer(null) }
+            if (::coverViewport.isInitialized) coverViewport.visibility = View.VISIBLE
+            if (::auroraVisualizer.isInitialized) auroraVisualizer.visibility = View.VISIBLE
+            if (::audioInfoTicker.isInitialized) audioInfoTicker.visibility = View.VISIBLE
             val title = fallbackTitle
             val artist = fallbackArtist
             activeTrack = null
@@ -1060,13 +1075,18 @@ class MainActivity : AppCompatActivity() {
         // Apply per-track edits before rendering. Manual metadata/artwork must win
         // over stale queue copies and metadata supplied by the automatic catalog.
         val track = withManualTrackEdits(baseTrack)
-        nowPlaying.text = "ЗАРАЗ ГРАЄ"
+        val isVideo = track.id.startsWith("video:")
+        if (::embeddedVideoView.isInitialized) { embeddedVideoView.visibility = if (isVideo) View.VISIBLE else View.GONE; embeddedVideoView.setPlayer(if (isVideo) controller else null) }
+        if (::coverViewport.isInitialized) coverViewport.visibility = if (isVideo) View.GONE else View.VISIBLE
+        if (::auroraVisualizer.isInitialized) auroraVisualizer.visibility = if (isVideo) View.GONE else View.VISIBLE
+        if (::audioInfoTicker.isInitialized) audioInfoTicker.visibility = if (isVideo) View.GONE else View.VISIBLE
+        nowPlaying.text = if (isVideo) "ВІДЕО" else "ЗАРАЗ ГРАЄ"
         playerTrackTitle.text = track.name
         playerArtist.text = track.artist
         activeTrack = track
         refreshFavoriteStar(animate = true)
         infoLyricsRow.visibility = View.VISIBLE
-        updateAudioInfo(track)
+        if (!isVideo) updateAudioInfo(track)
         saveLastPlayback(player, trackOverride = track)
         if (extraInfoPanel.visibility == View.VISIBLE) {
             when (extraInfoMode) {
@@ -2367,7 +2387,7 @@ class MainActivity : AppCompatActivity() {
                 orientation = LinearLayout.HORIZONTAL
             }
             val play = Button(this).apply {
-                text = "▶ Слухати"
+                text = if (track.id.startsWith("video:")) "▶ ВІДЕО" else "▶ СЛУХАТИ"
                 isAllCaps = false
                 setOnClickListener {
                     val p = controller
@@ -2376,7 +2396,7 @@ class MainActivity : AppCompatActivity() {
                         return@setOnClickListener
                     }
                     try {
-                        status.text = "Підключаю аудіо…"
+                        status.text = if (track.id.startsWith("video:")) "Відкриваю відео…" else "Підключаю аудіо…"
                         addToHistory(track)
                         playbackQueue = tracks.toList()
                         pendingQueueIds.clear()
@@ -2391,6 +2411,8 @@ class MainActivity : AppCompatActivity() {
                         nowPlaying.text = "ЗАРАЗ ГРАЄ"
                         playerTrackTitle.text = track.name
                         playerArtist.text = track.artist
+                        if (track.id.startsWith("video:")) { embeddedVideoView.visibility = View.VISIBLE; embeddedVideoView.setPlayer(p); coverViewport.visibility = View.GONE; auroraVisualizer.visibility = View.GONE; audioInfoTicker.visibility = View.GONE }
+                        else { embeddedVideoView.visibility = View.GONE; coverViewport.visibility = View.VISIBLE; auroraVisualizer.visibility = View.VISIBLE; audioInfoTicker.visibility = View.VISIBLE }
                         if (track.id.startsWith("local:") && track.artwork.isNotBlank()) loadCover(track.artwork)
                         else if (track.id.startsWith("local:")) findLocalAlbumArtwork(track)
                         else if (track.artwork.isNotBlank()) loadCover(track.artwork)
@@ -2897,6 +2919,11 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun openVideoPicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply { addCategory(Intent.CATEGORY_OPENABLE); type = "video/*"; putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) }
+        try { startActivityForResult(intent, VIDEO_PICK_REQUEST) } catch (_: Exception) { Toast.makeText(this, "Не вдалося відкрити вибір відео", Toast.LENGTH_SHORT).show() }
+    }
+
     private fun openAudioPicker() {
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
             addCategory(Intent.CATEGORY_OPENABLE)
@@ -3059,7 +3086,7 @@ class MainActivity : AppCompatActivity() {
         return MediaItem.Builder()
             .setMediaId(track.id)
             .setUri(track.preview)
-            .apply { audioMimeTypeForTrack(track)?.let { setMimeType(it) } }
+            .apply { if (track.id.startsWith("video:")) { val mime = try { contentResolver.getType(Uri.parse(track.preview)) } catch (_: Exception) { null }; setMimeType(mime?.takeIf { it.startsWith("video/") } ?: "video/mp4") } else audioMimeTypeForTrack(track)?.let { setMimeType(it) } }
             .setMediaMetadata(metadata)
             .build()
     }
@@ -3740,6 +3767,31 @@ class MainActivity : AppCompatActivity() {
             resumePlaybackAfterStem = false
             return
         }
+        if (requestCode == VIDEO_PICK_REQUEST) {
+            if (resultCode != RESULT_OK || data == null) return
+            val uris = LinkedHashSet<Uri>(); data.data?.let { uris.add(it) }; data.clipData?.let { clip -> for (i in 0 until clip.itemCount) uris.add(clip.getItemAt(i).uri) }
+            var added = 0
+            uris.forEach { uri ->
+                try { contentResolver.takePersistableUriPermission(uri, data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) { }
+                val id = "video:$uri"
+                if (!localLibrary.containsKey(id)) {
+                    var name = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.') ?: "Відео"
+                    try { contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) name = c.getString(0)?.substringBeforeLast('.') ?: name } } catch (_: Exception) { }
+                    var title = name
+                    var artist = "Невідомий виконавець"
+                    var album = ""
+                    val retriever = android.media.MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(this, uri)
+                        title = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_TITLE).orEmpty().ifBlank { title }
+                        artist = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST).orEmpty().ifBlank { artist }
+                        album = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ALBUM).orEmpty()
+                    } catch (_: Exception) { } finally { try { retriever.release() } catch (_: Exception) { } }
+                    localLibrary[id] = Track(id, title, artist, uri.toString(), "", album, "Відео"); added++
+                }
+            }
+            saveLocalLibrary(); status.text = "Додано відео: $added"; showLocalLibrary(); return
+        }
         if (requestCode != AUDIO_PICK_REQUEST || resultCode != RESULT_OK || data == null) return
         val uris = LinkedHashSet<Uri>()
         data.data?.let { uris.add(it) }
@@ -4020,7 +4072,7 @@ class MainActivity : AppCompatActivity() {
             val array = JSONArray(getSharedPreferences("rockmetal", MODE_PRIVATE).getString("local_library", "[]"))
             for (i in 0 until array.length()) {
                 val item = array.getJSONObject(i)
-                val saved = Track(item.getString("id"), item.getString("name"), item.getString("artist"), item.getString("preview"), item.optString("artwork", ""), item.optString("album", ""))
+                val saved = Track(item.getString("id"), item.getString("name"), item.getString("artist"), item.getString("preview"), item.optString("artwork", ""), item.optString("album", ""), item.optString("source", if (item.optString("id").startsWith("video:")) "Відео" else "Локальна музика"))
                 // Do not reuse potentially mismatched artwork saved by older versions.
                 val track = if (saved.id.startsWith("local:")) saved.copy(artwork = "") else saved
                 localLibrary[track.id] = withManualTrackEdits(track)
@@ -4060,7 +4112,7 @@ class MainActivity : AppCompatActivity() {
     private fun saveLocalLibrary() {
         val array = JSONArray()
         localLibrary.values.forEach { track ->
-            array.put(JSONObject().put("id", track.id).put("name", track.name).put("artist", track.artist).put("preview", track.preview).put("artwork", track.artwork).put("album", track.album))
+            array.put(JSONObject().put("id", track.id).put("name", track.name).put("artist", track.artist).put("preview", track.preview).put("artwork", track.artwork).put("album", track.album).put("source", track.source))
         }
         getSharedPreferences("rockmetal", MODE_PRIVATE).edit().putString("local_library", array.toString()).apply()
     }
@@ -4083,8 +4135,9 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener { action() }
         }
         val addActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        addActions.addView(libraryAction("＋ ПІСНЯ") { openAudioPicker() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
-        addActions.addView(libraryAction("▣ ПАПКА") { openAudioFolderPicker() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4) })
+        addActions.addView(libraryAction("＋ ПІСНЯ") { openAudioPicker() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(3) })
+        addActions.addView(libraryAction("▶ ВІДЕО") { openVideoPicker() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(3); rightMargin = dp(3) })
+        addActions.addView(libraryAction("▣ ПАПКА") { openAudioFolderPicker() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(3) })
         actions.addView(addActions)
         val manageActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(6), 0, 0) }
         manageActions.addView(libraryAction("↕ ПЕРЕМІСТИТИ") {
@@ -4751,6 +4804,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         saveLastPlayback(controller)
+        if (::embeddedVideoView.isInitialized) embeddedVideoView.releaseView()
         releaseMediaController()
         // Do not close MusicService from Activity.onDestroy(): Android may destroy
         // the Activity while the app is merely in the background (for example under
