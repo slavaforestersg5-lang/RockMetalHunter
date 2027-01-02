@@ -2417,8 +2417,17 @@ class MainActivity : AppCompatActivity() {
                     if (showingFavorites) renderFavorites()
                 }
             }
-            buttons.addView(play, LinearLayout.LayoutParams(0, -2, 1f))
-            buttons.addView(favorite, LinearLayout.LayoutParams(0, -2, 1f))
+            listOf(play, favorite).forEach { button ->
+                button.minHeight = 0
+                button.minimumHeight = 0
+                button.setPadding(dp(4), 0, dp(4), 0)
+                button.textSize = 12f
+                button.isAllCaps = false
+                button.stateListAnimator = null
+            }
+            buttons.gravity = Gravity.CENTER_VERTICAL
+            buttons.addView(play, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(4) })
+            buttons.addView(favorite, LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(4) })
             val queueButton = Button(this).apply {
                 text = "＋"
                 textSize = 23f
@@ -2478,12 +2487,69 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
             }
+            val removeQueueButton = Button(this).apply {
+                text = "−"
+                textSize = 23f
+                isAllCaps = false
+                minWidth = 0
+                minHeight = 0
+                setPadding(0, 0, 0, dp(2))
+                background = roundedBackground(0xFF142638.toInt(), 0xFF4A91A5.toInt())
+                contentDescription = "Прибрати трек з черги відтворення"
+                setOnClickListener {
+                    val p = controller
+                    if (p == null) {
+                        Toast.makeText(this@MainActivity, "Програвач ще підключається", Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
+                    val currentIndex = p.currentMediaItemIndex
+                    val queuedIndex = (currentIndex + 1 until p.mediaItemCount)
+                        .firstOrNull { p.getMediaItemAt(it).mediaId == track.id }
+                    if (queuedIndex == null) {
+                        Toast.makeText(this@MainActivity, "Цього треку немає в черзі", Toast.LENGTH_SHORT).show()
+                        return@setOnClickListener
+                    }
+                    p.removeMediaItem(queuedIndex)
+                    pendingQueueIds.remove(track.id)
+                    val knownTracks = (playbackQueue + currentTracks + tracks + localLibrary.values +
+                        favorites.values + history.values).associateBy { it.id }
+                    playbackQueue = (0 until p.mediaItemCount).map { itemIndex ->
+                        val queuedItem = p.getMediaItemAt(itemIndex)
+                        val queuedId = queuedItem.mediaId
+                        knownTracks[queuedId] ?: Track(
+                            queuedId,
+                            queuedItem.mediaMetadata.title?.toString().orEmpty(),
+                            queuedItem.mediaMetadata.artist?.toString().orEmpty(),
+                            queuedItem.localConfiguration?.uri?.toString().orEmpty(),
+                            queuedItem.mediaMetadata.artworkUri?.toString().orEmpty(),
+                            queuedItem.mediaMetadata.albumTitle?.toString().orEmpty(),
+                            track.source
+                        )
+                    }
+                    saveLastPlayback(p)
+                    status.text = "У черзі: ${pendingQueueIds.size} треків"
+                    renderTracks(tracks)
+                    Toast.makeText(this@MainActivity, "Прибрано з черги: " + track.name, Toast.LENGTH_SHORT).show()
+                }
+            }
             details.addView(label)
             details.addView(artist)
             details.addView(buttons)
             row.addView(number, LinearLayout.LayoutParams(-2, -2))
             row.addView(thumbnail)
             row.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
+            val actionColumn = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                gravity = Gravity.CENTER
+            }
+            val actionTop = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
+            val actionBottom = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER
+            }
             val settingsButton = Button(this).apply {
                 text = "⚙"; textSize = 18f; isAllCaps = false; minWidth = 0; minHeight = 0
                 setPadding(0, 0, 0, 0); background = roundedBackground(0xFF142638.toInt(), 0xFF4A91A5.toInt())
@@ -2496,9 +2562,20 @@ class MainActivity : AppCompatActivity() {
                 contentDescription = "Дії зі списком пісень"
                 setOnClickListener { showTrackListActions(track) }
             }
-            row.addView(queueButton, LinearLayout.LayoutParams(dp(40), dp(46)).apply { leftMargin = dp(4) })
-            row.addView(settingsButton, LinearLayout.LayoutParams(dp(40), dp(46)).apply { leftMargin = dp(4) })
-            row.addView(moreButton, LinearLayout.LayoutParams(dp(40), dp(46)).apply { leftMargin = dp(4) })
+            listOf(queueButton, removeQueueButton, settingsButton, moreButton).forEach { button ->
+                button.minWidth = 0
+                button.minimumWidth = 0
+                button.minHeight = 0
+                button.minimumHeight = 0
+                button.stateListAnimator = null
+            }
+            actionTop.addView(queueButton, LinearLayout.LayoutParams(dp(34), dp(38)).apply { rightMargin = dp(3) })
+            actionTop.addView(removeQueueButton, LinearLayout.LayoutParams(dp(34), dp(38)).apply { leftMargin = dp(3) })
+            actionBottom.addView(settingsButton, LinearLayout.LayoutParams(dp(34), dp(38)).apply { rightMargin = dp(3) })
+            actionBottom.addView(moreButton, LinearLayout.LayoutParams(dp(34), dp(38)).apply { leftMargin = dp(3) })
+            actionColumn.addView(actionTop)
+            actionColumn.addView(actionBottom, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(4) })
+            row.addView(actionColumn, LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(4) })
             val params = LinearLayout.LayoutParams(-1, -2).apply {
                 bottomMargin = dp(9)
             }
