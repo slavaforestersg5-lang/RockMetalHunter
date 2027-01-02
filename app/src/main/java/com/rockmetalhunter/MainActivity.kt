@@ -1074,9 +1074,11 @@ class MainActivity : AppCompatActivity() {
         val manualArtwork = manualTrackEdits().optJSONObject(mediaId)?.optString("artwork").orEmpty()
         if (manualArtwork.isNotBlank()) {
             loadCover(manualArtwork)
+        } else if (item.mediaMetadata.artworkData?.isNotEmpty() == true &&
+            loadCoverFromMediaMetadata(mediaId, item.mediaMetadata.artworkData!!)) {
+            // Use the exact bytes already decoded/provided by MediaSession first.
         } else if (track.id.startsWith("local:")) {
-            // Prefer the cover embedded in this exact local file. Online lookup is
-            // only a fallback when the audio file contains no embedded artwork.
+            // Prefer embedded/session artwork before running any online lookup.
             if (track.artwork.isNotBlank()) loadCover(track.artwork)
             else findLocalAlbumArtwork(track)
         } else {
@@ -4363,6 +4365,8 @@ class MainActivity : AppCompatActivity() {
         val manualArtwork = manualTrackEdits().optJSONObject(mediaId)?.optString("artwork").orEmpty()
         when {
             manualArtwork.isNotBlank() -> loadCover(manualArtwork)
+            item.mediaMetadata.artworkData?.isNotEmpty() == true &&
+                loadCoverFromMediaMetadata(mediaId, item.mediaMetadata.artworkData!!) -> Unit
             track.id.startsWith("local:") && track.artwork.isNotBlank() -> loadCover(track.artwork)
             track.id.startsWith("local:") -> findLocalAlbumArtwork(track)
             else -> {
@@ -4437,4 +4441,34 @@ class MainActivity : AppCompatActivity() {
         thumbnailExecutor.shutdownNow()
         super.onDestroy()
     }
+    // Prefer artwork bytes already supplied by the active MediaSession. Android's
+    // notification can have a decoded cover even when the corresponding URI is absent
+    // or not usable by the Activity (common with embedded local-file artwork).
+    private fun loadCoverFromMediaMetadata(mediaId: String, artworkBytes: ByteArray): Boolean {
+        if (!::coverImage.isInitialized || mediaId.isBlank() || artworkBytes.isEmpty()) return false
+        val requestId = ++coverRequestId
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(artworkBytes)
+            .take(8)
+            .joinToString("") { "%02x".format(it) }
+        val cacheKey = "media-session:$mediaId:$digest"
+        coverMemoryCache.get(cacheKey)?.let { cached ->
+            if (controller?.currentMediaItem?.mediaId == mediaId) coverImage.setImageBitmap(cached)
+            return true
+        }
+        thumbnailExecutor.execute {
+            try {
+                val bitmap = decodeArtwork(artworkBytes, 1200) ?: return@execute
+                coverMemoryCache.put(cacheKey, bitmap)
+                runOnUiThread {
+                    if (requestId == coverRequestId &&
+                        controller?.currentMediaItem?.mediaId == mediaId) {
+                        coverImage.setImageBitmap(bitmap)
+                    }
+                }
+            } catch (_: Exception) { }
+        }
+        return true
+    }
+
 }
