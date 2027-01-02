@@ -1874,6 +1874,12 @@ class MainActivity : AppCompatActivity() {
                         useCaches = true
                         setRequestProperty("Accept", "image/avif,image/webp,image/*")
                     }
+                    val responseCode = connection.responseCode
+                    if (responseCode !in 200..299) throw java.io.IOException("Artwork HTTP $responseCode")
+                    val contentType = connection.contentType.orEmpty().lowercase(java.util.Locale.ROOT)
+                    if (contentType.isNotBlank() && !contentType.startsWith("image/")) {
+                        throw java.io.IOException("Artwork response is not an image")
+                    }
                     val bytes = connection.inputStream.use { input ->
                         val output = java.io.ByteArrayOutputStream()
                         val buffer = ByteArray(8192)
@@ -1888,6 +1894,7 @@ class MainActivity : AppCompatActivity() {
                         output.toByteArray()
                     }
                     bitmap = decodeArtwork(bytes, 1200)
+                    if (bitmap == null) throw java.io.IOException("Invalid artwork image")
                     if (bitmap != null) {
                         try {
                             cacheFile.writeBytes(bytes)
@@ -3338,13 +3345,59 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
-                // Do not substitute an artist portrait for missing album artwork.
-                // A visually plausible but unrelated image is worse than no cover.
+                // If no verified album cover exists, use a verified photo of the
+                // exact artist/band as a distinct visual fallback. Never use a loose
+                // substring match: similarly named bands must not share portraits.
+                var artistPhotoFallback = false
+                if (artwork.isBlank() && artist.isNotBlank()) {
+                    val q = URLEncoder.encode(artist, "UTF-8")
+                    try {
+                        val artists = getJson("https://api.deezer.com/search/artist?q=$q&limit=50")
+                            .optJSONArray("data") ?: JSONArray()
+                        for (i in 0 until artists.length()) {
+                            val item = artists.optJSONObject(i) ?: continue
+                            val candidateArtist = item.optString("name", "").trim()
+                            if (clean(candidateArtist) != clean(artist)) continue
+                            val image = item.optString("picture_xl", "")
+                                .ifBlank { item.optString("picture_big", "") }
+                                .ifBlank { item.optString("picture_medium", "") }
+                            if (image.startsWith("https://", true) || image.startsWith("http://", true)) {
+                                artwork = image
+                                artistPhotoFallback = true
+                                break
+                            }
+                        }
+                    } catch (_: Exception) { }
+
+                    // TheAudioDB is an independent artist-photo source if Deezer
+                    // has no exact artist entry.
+                    if (artwork.isBlank()) {
+                        try {
+                            val artists = getJson("https://www.theaudiodb.com/api/v1/json/2/search.php?s=$q")
+                                .optJSONArray("artists") ?: JSONArray()
+                            for (i in 0 until artists.length()) {
+                                val item = artists.optJSONObject(i) ?: continue
+                                if (clean(item.optString("strArtist", "")) != clean(artist)) continue
+                                val image = item.optString("strArtistThumb", "").trim()
+                                if (image.startsWith("https://", true) || image.startsWith("http://", true)) {
+                                    artwork = image
+                                    artistPhotoFallback = true
+                                    break
+                                }
+                            }
+                        } catch (_: Exception) { }
+                    }
+                }
 
                 if (artwork.isNotBlank()) {
                     val result = artwork.replace("100x100bb", "600x600bb")
                     runOnUiThread {
-                        if (requestId == coverRequestId) loadCover(result)
+                        if (requestId == coverRequestId) {
+                            loadCover(result)
+                            if (artistPhotoFallback) {
+                                status.text = "Обкладинку не знайдено — використано фото гурту ${track.artist}"
+                            }
+                        }
                         localLibrary[track.id] = track.copy(artwork = result)
                         saveLocalLibrary()
                     }
