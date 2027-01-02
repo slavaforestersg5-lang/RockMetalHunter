@@ -25,7 +25,8 @@ internal object Id3MetadataWriter {
         album: String,
         year: String,
         externalId: String,
-        artworkUri: Uri?
+        artworkUri: Uri?,
+        outputUri: Uri = uri
     ) {
         val original = File.createTempFile("rmh-id3-original-", ".mp3", cacheDir)
         val updated = File.createTempFile("rmh-id3-updated-", ".mp3", cacheDir)
@@ -42,19 +43,27 @@ internal object Id3MetadataWriter {
                 artworkUri?.let { resolver.getType(it) })
 
             try {
-                resolver.openOutputStream(uri, "w")?.use { output ->
+                resolver.openOutputStream(outputUri, "w")?.use { output ->
                     FileInputStream(updated).use { it.copyTo(output) }
                     output.flush()
                 } ?: throw IOException("Файловий провайдер не дозволив запис")
+                resolver.openInputStream(outputUri)?.use { verify ->
+                    val check = ByteArray(3)
+                    if (verify.read(check) != 3 || !check.contentEquals(byteArrayOf(0x49, 0x44, 0x33))) {
+                        throw IOException("Після запису не вдалося підтвердити ID3-заголовок MP3")
+                    }
+                } ?: throw IOException("Не вдалося перевірити збережений MP3")
             } catch (writeError: Exception) {
                 // Best-effort rollback if a provider fails after truncating the target.
-                try {
-                    resolver.openOutputStream(uri, "w")?.use { output ->
-                        FileInputStream(original).use { it.copyTo(output) }
-                        output.flush()
-                    }
-                } catch (_: Exception) { }
-                throw IOException("Не вдалося записати ID3-теги. Перевір дозвіл на зміну файлу.", writeError)
+                if (outputUri == uri) {
+                    try {
+                        resolver.openOutputStream(uri, "w")?.use { output ->
+                            FileInputStream(original).use { it.copyTo(output) }
+                            output.flush()
+                        }
+                    } catch (_: Exception) { }
+                }
+                throw IOException(if (outputUri == uri) "Не вдалося записати ID3-теги у вихідний файл." else "Не вдалося зберегти MP3-копію.", writeError)
             }
         } finally {
             original.delete()
