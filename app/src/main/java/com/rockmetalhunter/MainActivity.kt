@@ -54,6 +54,7 @@ private data class PlayerSkin(
     val text: Int, val muted: Int
 )
 
+@OptIn(UnstableApi::class)
 class MainActivity : AppCompatActivity() {
     private val skins = listOf(
         PlayerSkin("Metal Inferno", 0xFF120907.toInt(), 0xFF54200F.toInt(), 0xFF160A08.toInt(), 0xFFFF6333.toInt(), 0xFFFFB04A.toInt(), 0xFF32150F.toInt(), 0xFFB94A27.toInt(), 0xFFFFF1E8.toInt(), 0xFFD2A99A.toInt()),
@@ -1045,6 +1046,10 @@ class MainActivity : AppCompatActivity() {
         val fallbackTitle = item.mediaMetadata.title?.toString().orEmpty().ifBlank { "невідомий трек" }
         val fallbackArtist = item.mediaMetadata.artist?.toString().orEmpty()
         if (isRadioItem(item)) {
+            if (::embeddedVideoView.isInitialized) { embeddedVideoView.visibility = View.GONE; embeddedVideoView.setPlayer(null) }
+            if (::coverViewport.isInitialized) coverViewport.visibility = View.VISIBLE
+            if (::auroraVisualizer.isInitialized) auroraVisualizer.visibility = View.VISIBLE
+            if (::audioInfoTicker.isInitialized) audioInfoTicker.visibility = View.VISIBLE
             val title = fallbackTitle
             val artist = fallbackArtist
             activeTrack = null
