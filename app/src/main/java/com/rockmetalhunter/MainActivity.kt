@@ -4268,6 +4268,43 @@ class MainActivity : AppCompatActivity() {
         super.onPause()
     }
 
+    // Rebind the in-app cover when the Activity returns from background.
+    // The playback service can retain notification artwork while the Activity's
+    // ImageView needs its own drawable restored after controller reconnection.
+    private fun refreshCurrentTrackArtwork(player: Player) {
+        val item = player.currentMediaItem ?: return
+        val mediaId = item.mediaId
+        if (mediaId.isBlank()) return
+        if (isRadioItem(item)) {
+            loadCover("")
+            return
+        }
+        val baseTrack = playbackQueue.firstOrNull { it.id == mediaId }
+            ?: currentTracks.firstOrNull { it.id == mediaId }
+            ?: localLibrary[mediaId]
+            ?: favorites[mediaId]
+            ?: history[mediaId]
+            ?: Track(
+                mediaId,
+                item.mediaMetadata.title?.toString().orEmpty(),
+                item.mediaMetadata.artist?.toString().orEmpty(),
+                item.localConfiguration?.uri?.toString().orEmpty(),
+                item.mediaMetadata.artworkUri?.toString().orEmpty(),
+                item.mediaMetadata.albumTitle?.toString().orEmpty()
+            )
+        val track = withManualTrackEdits(baseTrack)
+        val manualArtwork = manualTrackEdits().optJSONObject(mediaId)?.optString("artwork").orEmpty()
+        when {
+            manualArtwork.isNotBlank() -> loadCover(manualArtwork)
+            track.id.startsWith("local:") && track.artwork.isNotBlank() -> loadCover(track.artwork)
+            track.id.startsWith("local:") -> findLocalAlbumArtwork(track)
+            else -> {
+                val artwork = item.mediaMetadata.artworkUri?.toString().orEmpty().ifBlank { track.artwork }
+                if (artwork.isNotBlank()) loadCover(artwork)
+            }
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         // Returning from background must not reopen the search keyboard.
@@ -4277,6 +4314,18 @@ class MainActivity : AppCompatActivity() {
                 .hideSoftInputFromWindow(searchInput.windowToken, 0)
         }
         progressTask?.let { progressHandler.removeCallbacks(it); progressHandler.post(it) }
+        // Reconnect may finish just after onResume. Retry once so the main player
+        // restores its own image even when the notification already has artwork.
+        progressHandler.postDelayed({
+            val current = controller
+            if (current != null) {
+                refreshCurrentTrackArtwork(current)
+            } else {
+                progressHandler.postDelayed({
+                    controller?.let { refreshCurrentTrackArtwork(it) }
+                }, 700L)
+            }
+        }, 450L)
         if (::auroraVisualizer.isInitialized) {
             refreshAuroraVisualizer()
             // The service/session can become ready just after Activity.onResume().
