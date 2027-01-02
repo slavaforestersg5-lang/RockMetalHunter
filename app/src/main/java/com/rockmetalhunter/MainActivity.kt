@@ -155,7 +155,10 @@ class MainActivity : AppCompatActivity() {
     private val AUDIO_PICK_REQUEST = 4102
     private val STEM_SEPARATION_REQUEST = 4103
     private val TRACK_ARTWORK_PICK_REQUEST = 4104
+    private val MP3_EXPORT_REQUEST = 4105
     private var pendingArtworkTrackId: String = ""
+    private data class PendingMp3Export(val source: Uri, val title: String, val artist: String, val album: String, val year: String, val externalId: String, val artwork: Uri?, val suggestedName: String)
+    private var pendingMp3Export: PendingMp3Export? = null
     private var resumePlaybackAfterStem = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -3486,6 +3489,26 @@ class MainActivity : AppCompatActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == MP3_EXPORT_REQUEST) {
+            val pending = pendingMp3Export
+            pendingMp3Export = null
+            val destination = if (resultCode == RESULT_OK) data?.data else null
+            if (pending == null || destination == null) {
+                Toast.makeText(this, "Експорт MP3 скасовано. Дані залишилися в додатку.", Toast.LENGTH_LONG).show()
+                return
+            }
+            Thread({
+                var error = ""
+                try {
+                    Id3MetadataWriter.write(contentResolver, pending.source, cacheDir, pending.title, pending.artist, pending.album, pending.year, pending.externalId, pending.artwork, destination)
+                } catch (e: Exception) { error = e.localizedMessage ?: "Помилка експорту MP3" }
+                runOnUiThread {
+                    val message = if (error.isBlank()) "MP3 з тегами та обкладинкою збережено як окремий файл" else "Не вдалося створити MP3-копію: $error"
+                    Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                }
+            }, "export-mp3-metadata").start()
+            return
+        }
         if (requestCode == TRACK_ARTWORK_PICK_REQUEST) {
             if (resultCode == RESULT_OK) {
                 val uri = data?.data
@@ -3712,13 +3735,33 @@ class MainActivity : AppCompatActivity() {
                         if (isDestroyed) return@runOnUiThread
                         refreshTrackListsAfterEdit(track.id)
                         dialog.dismiss()
-                        val message = when {
-                            isMp3 && fileWriteError.isBlank() -> "ID3-теги записано у MP3-файл"
-                            isMp3 -> "Зміни збережено в додатку, але MP3 не змінено: $fileWriteError"
-                            localUri != null -> "Зміни збережено в додатку. Запис ID3 доступний для MP3."
-                            else -> "Дані треку збережено в додатку"
+                        if (isMp3 && fileWriteError.isNotBlank() && localUri != null) {
+                            pendingMp3Export = PendingMp3Export(
+                                localUri, titleValue, artistValue, albumValue, yearValue, idValue,
+                                artworkValue.takeIf { it.isNotBlank() }?.let { Uri.parse(it) },
+                                (displayName.substringBeforeLast('.', displayName) + "-edited.mp3").ifBlank { "track-edited.mp3" }
+                            )
+                            val exportIntent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                                addCategory(Intent.CATEGORY_OPENABLE)
+                                type = "audio/mpeg"
+                                putExtra(Intent.EXTRA_TITLE, pendingMp3Export?.suggestedName ?: "track-edited.mp3")
+                                addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            try {
+                                startActivityForResult(exportIntent, MP3_EXPORT_REQUEST)
+                                Toast.makeText(this, "Оригінал недоступний для запису. Вибери місце для MP3-копії.", Toast.LENGTH_LONG).show()
+                            } catch (_: Exception) {
+                                pendingMp3Export = null
+                                Toast.makeText(this, "Теги збережено в додатку, але не вдалося відкрити експорт MP3.", Toast.LENGTH_LONG).show()
+                            }
+                        } else {
+                            val message = when {
+                                isMp3 -> "ID3-теги та обкладинку записано у MP3-файл"
+                                localUri != null -> "Зміни збережено в додатку. Запис ID3 доступний для MP3."
+                                else -> "Дані треку збережено в додатку"
+                            }
+                            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
                         }
-                        Toast.makeText(this, message, Toast.LENGTH_LONG).show()
                     }
                 }, "save-track-metadata").start()
             }
