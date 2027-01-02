@@ -3646,12 +3646,15 @@ class MainActivity : AppCompatActivity() {
             return
         }
         if (requestCode == FOLDER_PICK_REQUEST) {
-            if (resultCode == RESULT_OK) data?.data?.let { treeUri ->
-                try {
-                    val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                    contentResolver.takePersistableUriPermission(treeUri, flags)
-                } catch (_: Exception) { }
-                importAudioFolder(treeUri)
+            val folderResult = data
+            if (resultCode == RESULT_OK && folderResult != null) {
+                folderResult.data?.let { treeUri ->
+                    try {
+                        val flags = folderResult.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                        contentResolver.takePersistableUriPermission(treeUri, flags)
+                    } catch (_: Exception) { }
+                    importAudioFolder(treeUri)
+                }
             }
             return
         }
