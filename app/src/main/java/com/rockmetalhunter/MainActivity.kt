@@ -3129,12 +3129,13 @@ class MainActivity : AppCompatActivity() {
         thumbnailExecutor.execute {
             try {
                 var artwork = ""
+                var artistPhotoFallback = false
                 val artist = track.artist.trim()
                 val title = track.name.trim()
                 val album = track.album.trim()
-                fun getJson(url: String): JSONObject {
+                fun getJson(url: String, timeoutMs: Int = 6500): JSONObject {
                     val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 6500; readTimeout = 7500; requestMethod = "GET"
+                        connectTimeout = timeoutMs; readTimeout = timeoutMs + 1000; requestMethod = "GET"
                         setRequestProperty("User-Agent", "RockMetalHunter/1.4 Android")
                         setRequestProperty("Accept", "application/json")
                     }
@@ -3173,6 +3174,35 @@ class MainActivity : AppCompatActivity() {
                     if (qt.isNotBlank()) value += 30
                     if (qal.isNotBlank()) value += 30
                     return value
+                }
+
+                // Reuse verified results and short-lived negative results to avoid repeating
+                // catalog requests whenever the same local track is reopened.
+                val artworkPrefs = getSharedPreferences("artwork_search_cache", MODE_PRIVATE)
+                val cacheDigest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest("${clean(artist)}|${clean(album)}|${clean(title)}".toByteArray(Charsets.UTF_8))
+                    .joinToString("") { "%02x".format(it) }
+                val cacheValue = artworkPrefs.getString("result_$cacheDigest", null)
+                val cacheAge = System.currentTimeMillis() - artworkPrefs.getLong("time_$cacheDigest", 0L)
+                val cacheTtl = if (cacheValue == "none") 6L * 60L * 60L * 1000L else 14L * 24L * 60L * 60L * 1000L
+                if (!cacheValue.isNullOrBlank() && cacheAge in 0..cacheTtl) {
+                    if (cacheValue == "none") {
+                        runOnUiThread {
+                            if (requestId == coverRequestId) status.text = "Обкладинку не знайдено для ${track.artist} — ${track.name}"
+                        }
+                    } else {
+                        val cachedArtistPhoto = cacheValue.startsWith("artist:")
+                        val cachedUrl = cacheValue.substringAfter(":")
+                        runOnUiThread {
+                            if (requestId == coverRequestId) {
+                                loadCover(cachedUrl)
+                                if (cachedArtistPhoto) status.text = "Обкладинку не знайдено — використано фото гурту ${track.artist}"
+                            }
+                            localLibrary[track.id] = track.copy(artwork = cachedUrl)
+                            saveLocalLibrary()
+                        }
+                    }
+                    return@execute
                 }
 
                 // Apple album search is most reliable when local tags contain an album name.
@@ -3345,10 +3375,37 @@ class MainActivity : AppCompatActivity() {
                     }
                 }
 
+                // Wikimedia Commons is a final album-cover source. Since Commons lacks
+                // structured artist/album metadata, require both complete names in the
+                // normalized filename before accepting an image.
+                if (artwork.isBlank() && artist.isNotBlank() && album.isNotBlank()) {
+                    try {
+                        val term = URLEncoder.encode("\"$artist\" \"$album\"", "UTF-8")
+                        val response = getJson(
+                            "https://commons.wikimedia.org/w/api.php?action=query&generator=search&gsrsearch=$term&gsrnamespace=6&gsrlimit=25&prop=imageinfo&iiprop=url&iiurlwidth=1000&format=json",
+                            3500
+                        )
+                        val pages = response.optJSONObject("query")?.optJSONObject("pages")
+                        if (pages != null) {
+                            val keys = pages.keys()
+                            while (keys.hasNext() && artwork.isBlank()) {
+                                val page = pages.optJSONObject(keys.next()) ?: continue
+                                val fileName = page.optString("title", "").removePrefix("File:")
+                                val normalizedFile = clean(fileName)
+                                val exactPair = normalizedFile.contains(clean("$artist $album")) ||
+                                    normalizedFile.contains(clean("$album $artist"))
+                                if (!exactPair) continue
+                                val info = page.optJSONArray("imageinfo")?.optJSONObject(0) ?: continue
+                                val image = info.optString("thumburl", "").ifBlank { info.optString("url", "") }
+                                if (image.startsWith("https://", true)) artwork = image
+                            }
+                        }
+                    } catch (_: Exception) { }
+                }
+
                 // If no verified album cover exists, use a verified photo of the
                 // exact artist/band as a distinct visual fallback. Never use a loose
                 // substring match: similarly named bands must not share portraits.
-                var artistPhotoFallback = false
                 if (artwork.isBlank() && artist.isNotBlank()) {
                     val q = URLEncoder.encode(artist, "UTF-8")
                     try {
@@ -3398,11 +3455,21 @@ class MainActivity : AppCompatActivity() {
                                 status.text = "Обкладинку не знайдено — використано фото гурту ${track.artist}"
                             }
                         }
+                        artworkPrefs.edit()
+                            .putString("result_$cacheDigest", (if (artistPhotoFallback) "artist:" else "album:") + result)
+                            .putLong("time_$cacheDigest", System.currentTimeMillis())
+                            .apply()
                         localLibrary[track.id] = track.copy(artwork = result)
                         saveLocalLibrary()
                     }
-                } else runOnUiThread {
-                    if (requestId == coverRequestId) status.text = "Обкладинку не знайдено для ${track.artist} — ${track.name}"
+                } else {
+                    artworkPrefs.edit()
+                        .putString("result_$cacheDigest", "none")
+                        .putLong("time_$cacheDigest", System.currentTimeMillis())
+                        .apply()
+                    runOnUiThread {
+                        if (requestId == coverRequestId) status.text = "Обкладинку не знайдено для ${track.artist} — ${track.name}"
+                    }
                 }
             } catch (_: Exception) {
                 runOnUiThread { if (requestId == coverRequestId) status.text = "Помилка пошуку обкладинки. Перевір інтернет." }
