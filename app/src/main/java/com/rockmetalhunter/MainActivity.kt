@@ -1077,13 +1077,14 @@ class MainActivity : AppCompatActivity() {
         val manualArtwork = manualTrackEdits().optJSONObject(mediaId)?.optString("artwork").orEmpty()
         if (manualArtwork.isNotBlank()) {
             loadCover(manualArtwork)
-        } else if (item.mediaMetadata.artworkData?.isNotEmpty() == true &&
-            loadCoverFromMediaMetadata(mediaId, item.mediaMetadata.artworkData!!)) {
-            // Use the exact bytes already decoded/provided by MediaSession first.
         } else if (track.id.startsWith("local:")) {
-            // Prefer embedded/session artwork before running any online lookup.
+            // For local files, freshly-read embedded APIC artwork is authoritative.
+            // Media3 may still hold stale catalog artwork from an earlier scan.
             if (track.artwork.isNotBlank()) loadCover(track.artwork)
             else findLocalAlbumArtwork(track)
+        } else if (item.mediaMetadata.artworkData?.isNotEmpty() == true &&
+            loadCoverFromMediaMetadata(mediaId, item.mediaMetadata.artworkData!!)) {
+            // Use MediaSession bytes for non-local streaming items.
         } else {
             val artwork = item.mediaMetadata.artworkUri?.toString().orEmpty().ifBlank { track.artwork }
             if (artwork.isNotBlank()) loadCover(artwork) else loadCover("")
@@ -2883,14 +2884,14 @@ class MainActivity : AppCompatActivity() {
             // all load the same image without asking an online catalog.
             val picture = retriever.embeddedPicture
             if (picture != null && picture.isNotEmpty() && picture.size <= 12 * 1024 * 1024) {
+                // Cache by image bytes, not only audio URI. A replaced APIC image
+                // must not resolve to a stale cached cover, even at identical size.
                 val digest = java.security.MessageDigest.getInstance("SHA-256")
-                    .digest(uri.toString().toByteArray(Charsets.UTF_8))
+                    .digest(picture)
                     .joinToString("") { "%02x".format(it) }
                 val artworkDirectory = java.io.File(cacheDir, "embedded_album_artwork").apply { mkdirs() }
                 val artworkFile = java.io.File(artworkDirectory, "$digest.jpg")
-                if (!artworkFile.exists() || artworkFile.length() != picture.size.toLong()) {
-                    artworkFile.writeBytes(picture)
-                }
+                if (!artworkFile.exists()) artworkFile.writeBytes(picture)
                 embeddedArtwork = Uri.fromFile(artworkFile).toString()
             }
         } catch (_: Exception) {
@@ -3828,7 +3829,6 @@ class MainActivity : AppCompatActivity() {
                 val fresh = try {
                     val metadata = readLocalTrack(Uri.parse(saved.preview), saved.name)
                     metadata.copy(
-                        artwork = "",
                         album = metadata.album.ifBlank { saved.album },
                         artist = metadata.artist.ifBlank { saved.artist }
                     )
@@ -4466,10 +4466,10 @@ class MainActivity : AppCompatActivity() {
         val manualArtwork = manualTrackEdits().optJSONObject(mediaId)?.optString("artwork").orEmpty()
         when {
             manualArtwork.isNotBlank() -> loadCover(manualArtwork)
-            item.mediaMetadata.artworkData?.isNotEmpty() == true &&
-                loadCoverFromMediaMetadata(mediaId, item.mediaMetadata.artworkData!!) -> Unit
             track.id.startsWith("local:") && track.artwork.isNotBlank() -> loadCover(track.artwork)
             track.id.startsWith("local:") -> findLocalAlbumArtwork(track)
+            item.mediaMetadata.artworkData?.isNotEmpty() == true &&
+                loadCoverFromMediaMetadata(mediaId, item.mediaMetadata.artworkData!!) -> Unit
             else -> {
                 val artwork = item.mediaMetadata.artworkUri?.toString().orEmpty().ifBlank { track.artwork }
                 if (artwork.isNotBlank()) loadCover(artwork)
