@@ -1075,8 +1075,10 @@ class MainActivity : AppCompatActivity() {
         if (manualArtwork.isNotBlank()) {
             loadCover(manualArtwork)
         } else if (track.id.startsWith("local:")) {
-            // Local files must resolve artwork from their own verified tags/catalog match.
-            findLocalAlbumArtwork(track)
+            // Prefer the cover embedded in this exact local file. Online lookup is
+            // only a fallback when the audio file contains no embedded artwork.
+            if (track.artwork.isNotBlank()) loadCover(track.artwork)
+            else findLocalAlbumArtwork(track)
         } else {
             val artwork = item.mediaMetadata.artworkUri?.toString().orEmpty().ifBlank { track.artwork }
             if (artwork.isNotBlank()) loadCover(artwork) else loadCover("")
@@ -2357,7 +2359,8 @@ class MainActivity : AppCompatActivity() {
                         nowPlaying.text = "ЗАРАЗ ГРАЄ"
                         playerTrackTitle.text = track.name
                         playerArtist.text = track.artist
-                        if (track.id.startsWith("local:")) findLocalAlbumArtwork(track)
+                        if (track.id.startsWith("local:") && track.artwork.isNotBlank()) loadCover(track.artwork)
+                        else if (track.id.startsWith("local:")) findLocalAlbumArtwork(track)
                         else if (track.artwork.isNotBlank()) loadCover(track.artwork)
                         else loadCover("")
                         playPauseButton.text = "⏸"
@@ -2850,12 +2853,29 @@ class MainActivity : AppCompatActivity() {
         var title = displayName.substringBeforeLast('.', displayName).trim().ifBlank { displayName }
         var artist = ""
         var album = ""
+        var embeddedArtwork = ""
         val retriever = android.media.MediaMetadataRetriever()
         try {
             retriever.setDataSource(this, uri)
             artist = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST).orEmpty().trim()
             title = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_TITLE).orEmpty().trim().ifBlank { title }
             album = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ALBUM).orEmpty().trim()
+
+            // Artwork explicitly embedded in the local audio file is authoritative.
+            // Persist it in the app cache so the player, queue and notification can
+            // all load the same image without asking an online catalog.
+            val picture = retriever.embeddedPicture
+            if (picture != null && picture.isNotEmpty() && picture.size <= 12 * 1024 * 1024) {
+                val digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(uri.toString().toByteArray(Charsets.UTF_8))
+                    .joinToString("") { "%02x".format(it) }
+                val artworkDirectory = java.io.File(cacheDir, "embedded_album_artwork").apply { mkdirs() }
+                val artworkFile = java.io.File(artworkDirectory, "$digest.jpg")
+                if (!artworkFile.exists() || artworkFile.length() != picture.size.toLong()) {
+                    artworkFile.writeBytes(picture)
+                }
+                embeddedArtwork = Uri.fromFile(artworkFile).toString()
+            }
         } catch (_: Exception) {
         } finally {
             try { retriever.release() } catch (_: Exception) {}
@@ -2874,7 +2894,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         if (artist.isBlank() || artist.equals("unknown", true)) artist = "Невідомий виконавець"
-        return Track("local:$uri", title, artist, uri.toString(), "", album)
+        return Track("local:$uri", title, artist, uri.toString(), embeddedArtwork, album)
     }
 
     private fun updateAudioInfo(track: Track) {
@@ -3824,7 +3844,8 @@ class MainActivity : AppCompatActivity() {
             // Re-resolve local-file artwork after restoring the queue; do not reuse
             // potentially mismatched artwork stored in the Media3 item or old track metadata.
             if (restoredTrack.id.startsWith("local:")) {
-                findLocalAlbumArtwork(restoredTrack)
+                if (restoredTrack.artwork.isNotBlank()) loadCover(restoredTrack.artwork)
+                else findLocalAlbumArtwork(restoredTrack)
             } else {
                 val restoredArtwork = restoredTrack.artwork.ifBlank {
                     p.currentMediaItem?.mediaMetadata?.artworkUri?.toString().orEmpty()
