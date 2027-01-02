@@ -42,14 +42,14 @@ internal object Id3MetadataWriter {
                 artworkUri?.let { resolver.getType(it) })
 
             try {
-                resolver.openOutputStream(uri, "wt")?.use { output ->
+                resolver.openOutputStream(uri, "w")?.use { output ->
                     FileInputStream(updated).use { it.copyTo(output) }
                     output.flush()
                 } ?: throw IOException("Файловий провайдер не дозволив запис")
             } catch (writeError: Exception) {
                 // Best-effort rollback if a provider fails after truncating the target.
                 try {
-                    resolver.openOutputStream(uri, "wt")?.use { output ->
+                    resolver.openOutputStream(uri, "w")?.use { output ->
                         FileInputStream(original).use { it.copyTo(output) }
                         output.flush()
                     }
