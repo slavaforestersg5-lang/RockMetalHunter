@@ -2387,7 +2387,7 @@ class MainActivity : AppCompatActivity() {
                 orientation = LinearLayout.HORIZONTAL
             }
             val play = Button(this).apply {
-                text = "▶ Слухати"
+                text = if (track.id.startsWith("video:")) "▶ ВІДЕО" else "▶ СЛУХАТИ"
                 isAllCaps = false
                 setOnClickListener {
                     val p = controller
@@ -3777,7 +3777,17 @@ class MainActivity : AppCompatActivity() {
                 if (!localLibrary.containsKey(id)) {
                     var name = uri.lastPathSegment?.substringAfterLast('/')?.substringBeforeLast('.') ?: "Відео"
                     try { contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c -> if (c.moveToFirst()) name = c.getString(0)?.substringBeforeLast('.') ?: name } } catch (_: Exception) { }
-                    localLibrary[id] = Track(id, name, "Відеофайл", uri.toString(), "", "", "Відео"); added++
+                    var title = name
+                    var artist = "Невідомий виконавець"
+                    var album = ""
+                    val retriever = android.media.MediaMetadataRetriever()
+                    try {
+                        retriever.setDataSource(this, uri)
+                        title = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_TITLE).orEmpty().ifBlank { title }
+                        artist = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ARTIST).orEmpty().ifBlank { artist }
+                        album = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_ALBUM).orEmpty()
+                    } catch (_: Exception) { } finally { try { retriever.release() } catch (_: Exception) { } }
+                    localLibrary[id] = Track(id, title, artist, uri.toString(), "", album, "Відео"); added++
                 }
             }
             saveLocalLibrary(); status.text = "Додано відео: $added"; showLocalLibrary(); return
