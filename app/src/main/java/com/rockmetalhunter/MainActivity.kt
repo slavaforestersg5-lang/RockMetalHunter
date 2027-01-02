@@ -21,6 +21,7 @@ import android.widget.*
 import android.app.AlertDialog
 import android.app.Dialog
 import androidx.appcompat.app.AppCompatActivity
+import androidx.documentfile.provider.DocumentFile
 import androidx.core.content.ContextCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -153,6 +154,7 @@ class MainActivity : AppCompatActivity() {
     // Local audio tags are refreshed lazily; never scan every file on the startup UI thread.
     private var localLibraryMetadataRefreshStarted = false
     private val AUDIO_PICK_REQUEST = 4102
+    private val FOLDER_PICK_REQUEST = 4106
     private val STEM_SEPARATION_REQUEST = 4103
     private val TRACK_ARTWORK_PICK_REQUEST = 4104
     private val MP3_EXPORT_REQUEST = 4105
@@ -2483,18 +2485,20 @@ class MainActivity : AppCompatActivity() {
             row.addView(thumbnail)
             row.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
             val settingsButton = Button(this).apply {
-                text = "⚙"
-                textSize = 19f
-                isAllCaps = false
-                minWidth = dp(42)
-                minHeight = dp(48)
-                setPadding(0, 0, 0, 0)
-                background = roundedBackground(0xFF142638.toInt(), 0xFF4A91A5.toInt())
+                text = "⚙"; textSize = 18f; isAllCaps = false; minWidth = 0; minHeight = 0
+                setPadding(0, 0, 0, 0); background = roundedBackground(0xFF142638.toInt(), 0xFF4A91A5.toInt())
                 contentDescription = "Редагувати ID, виконавця, назву та обкладинку треку"
                 setOnClickListener { showTrackEditor(rawTrack) }
             }
-            row.addView(queueButton, LinearLayout.LayoutParams(dp(42), dp(48)).apply { leftMargin = dp(6) })
-            row.addView(settingsButton, LinearLayout.LayoutParams(dp(42), dp(48)).apply { leftMargin = dp(5) })
+            val moreButton = Button(this).apply {
+                text = "⋮"; textSize = 23f; isAllCaps = false; minWidth = 0; minHeight = 0
+                setPadding(0, 0, 0, dp(3)); background = roundedBackground(0xFF142638.toInt(), 0xFF4A91A5.toInt())
+                contentDescription = "Дії зі списком пісень"
+                setOnClickListener { showTrackListActions(track) }
+            }
+            row.addView(queueButton, LinearLayout.LayoutParams(dp(40), dp(46)).apply { leftMargin = dp(4) })
+            row.addView(settingsButton, LinearLayout.LayoutParams(dp(40), dp(46)).apply { leftMargin = dp(4) })
+            row.addView(moreButton, LinearLayout.LayoutParams(dp(40), dp(46)).apply { leftMargin = dp(4) })
             val params = LinearLayout.LayoutParams(-1, -2).apply {
                 bottomMargin = dp(9)
             }
@@ -2817,18 +2821,117 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openAudioPicker() {
-        val intent = android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(android.content.Intent.CATEGORY_OPENABLE)
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
             type = "audio/*"
-            putExtra(android.content.Intent.EXTRA_ALLOW_MULTIPLE, true)
-            addFlags(
-                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                    android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
-                    android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
-            )
+            putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
         }
         try { startActivityForResult(intent, AUDIO_PICK_REQUEST) }
         catch (_: Exception) { Toast.makeText(this, "Не вдалося відкрити вибір файлів", Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun openAudioFolderPicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        try { startActivityForResult(intent, FOLDER_PICK_REQUEST) }
+        catch (_: Exception) { Toast.makeText(this, "Не вдалося відкрити вибір папки", Toast.LENGTH_SHORT).show() }
+    }
+
+    private fun importAudioFolder(treeUri: Uri) {
+        Thread({
+            var added = 0
+            var scanned = 0
+            val extensions = setOf("mp3", "m4a", "aac", "flac", "wav", "ogg", "opus", "wma")
+            fun visit(folder: DocumentFile, depth: Int) {
+                if (depth > 8 || scanned >= 500) return
+                val children = try { folder.listFiles() } catch (_: Exception) { emptyArray() }
+                for (child in children) {
+                    if (scanned >= 500) break
+                    scanned++
+                    if (child.isDirectory) visit(child, depth + 1)
+                    else if (child.isFile) {
+                        val name = child.name.orEmpty()
+                        if (name.substringAfterLast('.', "").lowercase(java.util.Locale.ROOT) in extensions) {
+                            val key = "local:${child.uri}"
+                            if (!localLibrary.containsKey(key)) {
+                                try { localLibrary[key] = readLocalTrack(child.uri, name); added++ } catch (_: Exception) { }
+                            }
+                        }
+                    }
+                }
+            }
+            try { visit(DocumentFile.fromTreeUri(this, treeUri) ?: throw IllegalStateException("Папку не відкрито"), 0) } catch (_: Exception) { }
+            runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
+                saveLocalLibrary()
+                status.text = "Додано з папки: $added"
+                showLocalLibrary()
+                Toast.makeText(this, "Додано аудіофайлів: $added", Toast.LENGTH_LONG).show()
+            }
+        }, "import-audio-folder").start()
+    }
+
+    private fun sortLocalLibrary(mode: Int) {
+        val sorted = when (mode) {
+            0 -> localLibrary.values.sortedBy { it.name.lowercase(java.util.Locale.ROOT) }
+            1 -> localLibrary.values.sortedBy { it.artist.lowercase(java.util.Locale.ROOT) }
+            2 -> localLibrary.values.sortedBy { it.album.lowercase(java.util.Locale.ROOT) }
+            else -> localLibrary.values.toList()
+        }
+        localLibrary.clear()
+        sorted.forEach { localLibrary[it.id] = it }
+        saveLocalLibrary()
+        showLocalLibrary()
+    }
+
+    private fun moveLocalTrack(track: Track, direction: Int) {
+        val ordered = localLibrary.values.toMutableList()
+        val index = ordered.indexOfFirst { it.id == track.id }
+        val target = index + direction
+        if (index !in ordered.indices || target !in ordered.indices) return
+        val moved = ordered.removeAt(index)
+        ordered.add(target, moved)
+        localLibrary.clear()
+        ordered.forEach { localLibrary[it.id] = it }
+        saveLocalLibrary()
+        showLocalLibrary()
+    }
+
+    private fun showTrackListActions(track: Track) {
+        val options = if (track.id.startsWith("local:")) arrayOf("Перемістити вище", "Перемістити нижче", "Видалити зі списку", "Видалити файл з телефона")
+            else arrayOf("Видалити зі списку")
+        AlertDialog.Builder(this).setTitle(track.name).setItems(options) { _, which ->
+            when (options[which]) {
+                "Перемістити вище" -> moveLocalTrack(track, -1)
+                "Перемістити нижче" -> moveLocalTrack(track, 1)
+                "Видалити зі списку" -> {
+                    if (track.id.startsWith("local:")) {
+                        localLibrary.remove(track.id); saveLocalLibrary(); showLocalLibrary()
+                    } else {
+                        currentTracks = currentTracks.filterNot { it.id == track.id }
+                        playbackQueue = playbackQueue.filterNot { it.id == track.id }
+                        renderTracks(currentTracks)
+                    }
+                }
+                "Видалити файл з телефона" -> AlertDialog.Builder(this)
+                    .setTitle("Видалити файл?")
+                    .setMessage("Файл «${track.name}» буде видалено з пам’яті телефона, а не лише зі списку. Цю дію не можна скасувати.")
+                    .setNegativeButton("СКАСУВАТИ", null)
+                    .setPositiveButton("ВИДАЛИТИ ФАЙЛ") { _, _ ->
+                        Thread({
+                            val deleted = try { contentResolver.delete(Uri.parse(track.preview), null, null) > 0 } catch (_: Exception) { false }
+                            runOnUiThread {
+                                if (deleted) {
+                                    localLibrary.remove(track.id); saveLocalLibrary(); showLocalLibrary()
+                                    Toast.makeText(this, "Файл видалено з телефона", Toast.LENGTH_SHORT).show()
+                                } else Toast.makeText(this, "Не вдалося видалити файл. Можливо, провайдер не дозволяє видалення.", Toast.LENGTH_LONG).show()
+                            }
+                        }, "delete-local-audio").start()
+                    }.show()
+            }
+        }.setNegativeButton("ЗАКРИТИ", null).show()
     }
 
 
@@ -3542,6 +3645,16 @@ class MainActivity : AppCompatActivity() {
             }
             return
         }
+        if (requestCode == FOLDER_PICK_REQUEST) {
+            if (resultCode == RESULT_OK) data?.data?.let { treeUri ->
+                try {
+                    val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                    contentResolver.takePersistableUriPermission(treeUri, flags)
+                } catch (_: Exception) { }
+                importAudioFolder(treeUri)
+            }
+            return
+        }
         if (requestCode == STEM_SEPARATION_REQUEST) {
             if (resumePlaybackAfterStem) controller?.play()
             resumePlaybackAfterStem = false
@@ -3881,19 +3994,35 @@ class MainActivity : AppCompatActivity() {
         val tracks = localLibrary.values.toList()
         status.text = "Моя музика: ${tracks.size} файлів"
         results.removeAllViews()
-        val actions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        actions.addView(Button(this).apply {
-            text = "＋ ДОДАТИ МУЗИКУ"; isAllCaps = false
-            setOnClickListener { openAudioPicker() }
-        }, LinearLayout.LayoutParams(0, -2, 1f))
-        actions.addView(Button(this).apply {
-            text = "ОЧИСТИТИ"; isAllCaps = false
-            setOnClickListener {
-                localLibrary.clear()
-                saveLocalLibrary()
-                showLocalLibrary()
-            }
-        }, LinearLayout.LayoutParams(0, -2, 1f))
+        val actions = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, 0, 0, dp(8)) }
+        fun libraryAction(label: String, action: () -> Unit) = Button(this).apply {
+            text = label; textSize = 11f; isAllCaps = false; minWidth = 0; minHeight = dp(42)
+            setPadding(dp(5), 0, dp(5), 0)
+            background = roundedBackground(0xFF142638.toInt(), 0xFF4A91A5.toInt())
+            setTextColor(0xFFF7F3F2.toInt()); stateListAnimator = null
+            setOnClickListener { action() }
+        }
+        val addActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        addActions.addView(libraryAction("＋ ПІСНЯ") { openAudioPicker() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(4) })
+        addActions.addView(libraryAction("▣ ПАПКА") { openAudioFolderPicker() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(4) })
+        actions.addView(addActions)
+        val manageActions = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(6), 0, 0) }
+        manageActions.addView(libraryAction("↕ ПЕРЕМІСТИТИ") {
+            AlertDialog.Builder(this).setTitle("Переміщення пісень")
+                .setMessage("Натисни ⋮ праворуч від пісні та вибери «Перемістити вище» або «Перемістити нижче».")
+                .setPositiveButton("ЗРОЗУМІЛО", null).show()
+        }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { rightMargin = dp(4) })
+        manageActions.addView(libraryAction("⇅ СОРТУВАТИ") {
+            AlertDialog.Builder(this).setTitle("Сортувати список")
+                .setItems(arrayOf("За назвою пісні", "За виконавцем", "За альбомом", "За порядком додавання")) { _, which -> sortLocalLibrary(which) }.show()
+        }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(4); rightMargin = dp(4) })
+        manageActions.addView(libraryAction("ОЧИСТИТИ") {
+            AlertDialog.Builder(this).setTitle("Очистити список?")
+                .setMessage("Пісні буде прибрано з «Моя музика». Файли в пам’яті телефона залишаться.")
+                .setNegativeButton("СКАСУВАТИ", null)
+                .setPositiveButton("ОЧИСТИТИ") { _, _ -> localLibrary.clear(); saveLocalLibrary(); showLocalLibrary() }.show()
+        }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { leftMargin = dp(4) })
+        actions.addView(manageActions)
         if (tracks.isNotEmpty()) {
             renderTracks(tracks)
             results.addView(actions, 0)
