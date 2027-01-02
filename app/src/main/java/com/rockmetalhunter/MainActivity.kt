@@ -1077,13 +1077,21 @@ class MainActivity : AppCompatActivity() {
         val manualArtwork = manualTrackEdits().optJSONObject(mediaId)?.optString("artwork").orEmpty()
         if (manualArtwork.isNotBlank()) {
             loadCover(manualArtwork)
+        } else if (track.id.startsWith("local:")) {
+            // Local-library artwork can contain an outdated or inaccessible URI.
+            // Retry the catalog search if that saved image cannot be loaded.
+            if (track.artwork.isNotBlank()) {
+                loadCover(track.artwork) { findLocalAlbumArtwork(track) }
+            } else if (item.mediaMetadata.artworkData?.isNotEmpty() == true) {
+                loadCoverFromMediaMetadata(mediaId, item.mediaMetadata.artworkData!!) {
+                    findLocalAlbumArtwork(track)
+                }
+            } else {
+                findLocalAlbumArtwork(track)
+            }
         } else if (item.mediaMetadata.artworkData?.isNotEmpty() == true &&
             loadCoverFromMediaMetadata(mediaId, item.mediaMetadata.artworkData!!)) {
             // Use the exact bytes already decoded/provided by MediaSession first.
-        } else if (track.id.startsWith("local:")) {
-            // Prefer embedded/session artwork before running any online lookup.
-            if (track.artwork.isNotBlank()) loadCover(track.artwork)
-            else findLocalAlbumArtwork(track)
         } else {
             val artwork = item.mediaMetadata.artworkUri?.toString().orEmpty().ifBlank { track.artwork }
             if (artwork.isNotBlank()) loadCover(artwork) else loadCover("")
@@ -1814,7 +1822,7 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
-    private fun loadCover(imageUrl: String) {
+    private fun loadCover(imageUrl: String, onFailure: (() -> Unit)? = null) {
         if (!::coverImage.isInitialized) return
         val requestId = ++coverRequestId
         val requestedMediaId = controller?.currentMediaItem?.mediaId
@@ -1924,11 +1932,21 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 } else {
-                    runOnUiThread { if (requestId == coverRequestId) coverImage.setImageResource(android.R.drawable.ic_media_play) }
+                    runOnUiThread {
+                        if (requestId == coverRequestId &&
+                            (requestedMediaId == null || controller?.currentMediaItem?.mediaId == requestedMediaId)) {
+                            coverImage.setImageResource(android.R.drawable.ic_media_play)
+                            onFailure?.invoke()
+                        }
+                    }
                 }
             } catch (_: Exception) {
                 runOnUiThread {
-                    if (requestId == coverRequestId) coverImage.setImageResource(android.R.drawable.ic_media_play)
+                    if (requestId == coverRequestId &&
+                        (requestedMediaId == null || controller?.currentMediaItem?.mediaId == requestedMediaId)) {
+                        coverImage.setImageResource(android.R.drawable.ic_media_play)
+                        onFailure?.invoke()
+                    }
                 }
             } finally {
                 connection?.disconnect()
@@ -4545,7 +4563,11 @@ class MainActivity : AppCompatActivity() {
     // Prefer artwork bytes already supplied by the active MediaSession. Android's
     // notification can have a decoded cover even when the corresponding URI is absent
     // or not usable by the Activity (common with embedded local-file artwork).
-    private fun loadCoverFromMediaMetadata(mediaId: String, artworkBytes: ByteArray): Boolean {
+    private fun loadCoverFromMediaMetadata(
+        mediaId: String,
+        artworkBytes: ByteArray,
+        onFailure: (() -> Unit)? = null
+    ): Boolean {
         if (!::coverImage.isInitialized || mediaId.isBlank() || artworkBytes.isEmpty()) return false
         val requestId = ++coverRequestId
         val digest = java.security.MessageDigest.getInstance("SHA-256")
@@ -4559,7 +4581,16 @@ class MainActivity : AppCompatActivity() {
         }
         thumbnailExecutor.execute {
             try {
-                val bitmap = decodeArtwork(artworkBytes, 1200) ?: return@execute
+                val bitmap = decodeArtwork(artworkBytes, 1200)
+                if (bitmap == null) {
+                    runOnUiThread {
+                        if (requestId == coverRequestId &&
+                            controller?.currentMediaItem?.mediaId == mediaId) {
+                            onFailure?.invoke()
+                        }
+                    }
+                    return@execute
+                }
                 coverMemoryCache.put(cacheKey, bitmap)
                 runOnUiThread {
                     if (requestId == coverRequestId &&
@@ -4567,7 +4598,14 @@ class MainActivity : AppCompatActivity() {
                         coverImage.setImageBitmap(bitmap)
                     }
                 }
-            } catch (_: Exception) { }
+            } catch (_: Exception) {
+                runOnUiThread {
+                    if (requestId == coverRequestId &&
+                        controller?.currentMediaItem?.mediaId == mediaId) {
+                        onFailure?.invoke()
+                    }
+                }
+            }
         }
         return true
     }
