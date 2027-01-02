@@ -3694,7 +3694,7 @@ class MainActivity : AppCompatActivity() {
                     if (isMp3 && localUri != null) {
                         try {
                             Id3MetadataWriter.write(
-                                contentResolver = contentResolver,
+                                resolver = contentResolver,
                                 uri = localUri,
                                 cacheDir = cacheDir,
                                 title = titleValue,
