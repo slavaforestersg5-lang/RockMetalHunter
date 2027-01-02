@@ -3317,24 +3317,29 @@ class MainActivity : AppCompatActivity() {
                     if (best < 28) artwork = ""
                 }
 
-                // Artist photo is an intentional fallback when no verified album
-                // cover exists. Accept it only when the normalized artist name is exact.
-                if (artwork.isBlank() && artist.isNotBlank()) {
+                // TheAudioDB is an additional independent album-art source.
+                // Accept only a result whose artist AND album match the local tags
+                // after conservative Unicode/punctuation normalization.
+                if (artwork.isBlank() && artist.isNotBlank() && album.isNotBlank()) {
                     val q = URLEncoder.encode(artist, "UTF-8")
-                    val data = getJson("https://api.deezer.com/search/artist?q=$q&limit=30").optJSONArray("data") ?: JSONArray()
-                    val wantedArtist = clean(artist)
+                    val data = getJson("https://www.theaudiodb.com/api/v1/json/2/searchalbum.php?s=$q")
+                        .optJSONArray("album") ?: JSONArray()
                     for (i in 0 until data.length()) {
                         val item = data.optJSONObject(i) ?: continue
-                        if (clean(item.optString("name", "")) != wantedArtist) continue
-                        val image = item.optString("picture_xl", "").ifBlank {
-                            item.optString("picture_big", "")
-                        }
-                        if (image.isNotBlank()) {
+                        val candidateArtist = item.optString("strArtist", "")
+                        val candidateAlbum = item.optString("strAlbum", "")
+                        if (clean(candidateArtist) != clean(artist)) continue
+                        if (clean(candidateAlbum) != clean(album)) continue
+                        val image = item.optString("strAlbumThumb", "").trim()
+                        if (image.startsWith("https://", true) || image.startsWith("http://", true)) {
                             artwork = image
                             break
                         }
                     }
                 }
+
+                // Do not substitute an artist portrait for missing album artwork.
+                // A visually plausible but unrelated image is worse than no cover.
 
                 if (artwork.isNotBlank()) {
                     val result = artwork.replace("100x100bb", "600x600bb")
