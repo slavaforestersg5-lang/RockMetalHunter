@@ -145,6 +145,8 @@ class StemSeparationActivity : AppCompatActivity() {
         modes2.addView(makeButton("Лише ударні") { setMode(0) }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { rightMargin = dp(7); topMargin = dp(3); bottomMargin = dp(3) })
         modes2.addView(makeButton("Без вокалу") { setInstrumental() }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { leftMargin = dp(7); topMargin = dp(3); bottomMargin = dp(3) })
         content.addView(modes2)
+        content.addView(makeButton("ГІТАРА СПЕЦ. + МІКШ БЕЗ ВОКАЛУ") { setSpecialistGuitarMix() },
+            LinearLayout.LayoutParams(-1, dp(44)).apply { topMargin = dp(4); bottomMargin = dp(4) })
         content.addView(section("ГУЧНІСТЬ ДОРІЖОК"))
         LABELS.forEachIndexed { index, labelText ->
             val labelRow = LinearLayout(this).apply {
@@ -1129,10 +1131,15 @@ class StemSeparationActivity : AppCompatActivity() {
         }.joinToString("\n")
     }
 
-    private fun createPlayers(directory: File) {
+    private fun createPlayers(directory: File, useSpecialistGuitar: Boolean = false) {
         releasePlayers()
         soloPreviewIndex = null
-        val files = STEMS.map { File(directory, "$it.wav") }
+        val files = STEMS.map { stem ->
+            if (stem == "guitar" && useSpecialistGuitar) {
+                File(directory, "guitar_alt.wav").takeIf { it.isFile && it.length() > 44L }
+                    ?: throw IOException("Спеціалізована гітарна доріжка відсутня.")
+            } else File(directory, "$stem.wav")
+        }
         mixer = StemPcmMixer(files).also { m ->
             levels.forEachIndexed { index, value -> m.setVolume(index, value) }
         }
@@ -1157,6 +1164,31 @@ class StemSeparationActivity : AppCompatActivity() {
             mixer?.setVolume(i, levels[i])
         }
         pausePlayers()
+    }
+    private fun setSpecialistGuitarMix() {
+        val directory = lastOutputDir ?: run {
+            Toast.makeText(this, "Спочатку розділіть пісню.", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val specialist = File(directory, "guitar_alt.wav")
+        if (!specialist.isFile || specialist.length() <= 44L) {
+            Toast.makeText(this, "Спеціалізована гітарна доріжка не створена. Перевірте результат розділення.", Toast.LENGTH_LONG).show()
+            return
+        }
+        try {
+            createPlayers(directory, useSpecialistGuitar = true)
+            for (i in levels.indices) {
+                levels[i] = if (i == 3) 0 else 100
+                bars[i].progress = levels[i]
+                mixer?.setVolume(i, levels[i])
+            }
+            pausePlayers()
+            status?.text = "Мікш зі спеціалізованою гітарою B. Вокал вимкнений; ударні, бас, інші інструменти та клавішні залишені в мікші."
+            Toast.makeText(this, "Спецгітара в мікші • вокал вимкнений", Toast.LENGTH_SHORT).show()
+        } catch (e: Exception) {
+            status?.text = "Не вдалося створити мікш зі спецгітарою: " + (e.message ?: "помилка")
+            Toast.makeText(this, "Помилка мікшування спецгітари", Toast.LENGTH_LONG).show()
+        }
     }
     private fun previewGuitarCandidate() {
         val candidate = lastOutputDir?.let { File(it, "guitar_alt.wav") }
