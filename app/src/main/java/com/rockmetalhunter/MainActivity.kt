@@ -2135,16 +2135,43 @@ class MainActivity : AppCompatActivity() {
         dialog.show()
         dialog.window?.setLayout(-1, -1)
 
-        val artworkUrl = p.currentMediaItem?.mediaMetadata?.artworkUri?.toString()
-        if (!artworkUrl.isNullOrBlank()) {
+        val currentItem = p.currentMediaItem
+        val currentTrack = currentItem?.mediaId?.let { id ->
+            activeTrack?.takeIf { it.id == id }
+                ?: playbackQueue.firstOrNull { it.id == id }
+                ?: localLibrary[id]
+        }?.let { withManualTrackEdits(it) }
+        val manualCover = currentItem?.mediaId?.let { manualTrackEdits().optJSONObject(it)?.optString("artwork").orEmpty() }.orEmpty()
+        val artworkUrl = when {
+            manualCover.isNotBlank() -> manualCover
+            currentTrack?.id?.startsWith("local:") == true && currentTrack.artwork.isNotBlank() -> currentTrack.artwork
+            else -> currentItem?.mediaMetadata?.artworkUri?.toString().orEmpty()
+        }
+        if (artworkUrl.isNotBlank()) {
             executor.execute {
                 try {
-                    val connection = (URL(artworkUrl).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 10000
-                        readTimeout = 10000
+                    val bytes = if (artworkUrl.startsWith("content://") || artworkUrl.startsWith("file://")) {
+                        contentResolver.openInputStream(Uri.parse(artworkUrl))?.use { input ->
+                            val output = java.io.ByteArrayOutputStream()
+                            val buffer = ByteArray(8192)
+                            var total = 0
+                            while (true) {
+                                val count = input.read(buffer)
+                                if (count < 0) break
+                                total += count
+                                if (total > 12 * 1024 * 1024) throw java.io.IOException("Artwork too large")
+                                output.write(buffer, 0, count)
+                            }
+                            output.toByteArray()
+                        }
+                    } else {
+                        val connection = (URL(artworkUrl).openConnection() as HttpURLConnection).apply {
+                            connectTimeout = 10000
+                            readTimeout = 10000
+                        }
+                        try { connection.inputStream.use { it.readBytes() } } finally { connection.disconnect() }
                     }
-                    val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) }
-                    connection.disconnect()
+                    val bitmap = bytes?.let { decodeArtwork(it, 1200) }
                     if (bitmap != null) runOnUiThread { if (dialog.isShowing) artwork.setImageBitmap(bitmap) }
                 } catch (_: Exception) { }
             }
