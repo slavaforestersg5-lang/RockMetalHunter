@@ -1,7 +1,7 @@
 name: Android APK
 on:
   push:
-    branches: [ "fix/main-player-use-mediasession-artwork-2027-01-02", "fix/persist-track-id3-metadata-2027-01-02", "feature/optimized-exact-artwork-search-2027-01-02", "fix/local-library-cover-fallback-2027-01-02", "main", "feature/artist-info-and-lyrics", "feature/audio-track-editor-2027-01-01", "fix/stem-mix-stable-level-2027-01-01", "fix/stem-lookahead-limiter-transitions-2027-01-01", "fix/stem-static-headroom-2027-01-01", "feature/individual-stem-audition-2027-01-01", "fix/remove-guitar-effects-diagnose-stem-audio-2027-01-01", "experiment/guitar-shifted-candidate-2027-01-01", "experiment/guitar-specialist-native-integration-2027-01-01", "feat/specialist-guitar-vocal-free-mix-2027-01-02" ]
+    branches: [ "fix/main-player-use-mediasession-artwork-2027-01-02", "fix/persist-track-id3-metadata-2027-01-02", "feature/optimized-exact-artwork-search-2027-01-02", "fix/local-library-cover-fallback-2027-01-02", "main", "fix/keep-media-card-while-playing-2027-01-02", "feature/artist-info-and-lyrics", "feature/audio-track-editor-2027-01-01", "fix/stem-mix-stable-level-2027-01-01", "fix/stem-lookahead-limiter-transitions-2027-01-01", "fix/stem-static-headroom-2027-01-01", "feature/individual-stem-audition-2027-01-01", "fix/remove-guitar-effects-diagnose-stem-audio-2027-01-01", "experiment/guitar-shifted-candidate-2027-01-01", "experiment/guitar-specialist-native-integration-2027-01-01", "feat/specialist-guitar-vocal-free-mix-2027-01-02" ]
   workflow_dispatch:
 jobs:
   build:
